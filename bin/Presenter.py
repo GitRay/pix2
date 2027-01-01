@@ -27,7 +27,8 @@ import Setup
 
 class Presenter: 
   def __init__(self, subAlbum, picName, control, start_response):
-    templateLines = open(Setup.pathToTemplate, encoding='utf-8')
+    with open(Setup.pathToTemplate, encoding='utf-8') as templateFile:
+      templateLines = templateFile.readlines()
     writer = start_response('200 OK',[('Content-type','text/html; charset=utf-8')])
     self.writer = writer
     self.start_response = start_response
@@ -156,6 +157,7 @@ class Presenter:
       metaFile = open(metaFileName, encoding='utf-8')
     except:
       return ''
+    metaFile.close()
     return '<a target="_new" href="%s%s%s.meta">m</a> %s ' % (Setup.albumLoc, album.getLinkPath(), os.sep, Setup.seperator) 
 
 
