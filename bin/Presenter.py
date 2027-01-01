@@ -20,16 +20,14 @@
 ## Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
 ## USA.
 
-from __future__ import print_function
 import os
-import urllib
 from Album import Album
 from Pic   import Pic
 import Setup
 
 class Presenter: 
   def __init__(self, subAlbum, picName, control, start_response):
-    templateLines = open(Setup.pathToTemplate)
+    templateLines = open(Setup.pathToTemplate, encoding='utf-8')
     writer = start_response('200 OK',[('Content-type','text/html; charset=utf-8')])
     self.writer = writer
     self.start_response = start_response
@@ -155,7 +153,7 @@ class Presenter:
   def formatMeta(self, album):
     try:
       metaFileName = '%s%s%s.meta' % (Setup.albumLoc, album.getLinkPathRaw(), os.sep)
-      metaFile = open(metaFileName)
+      metaFile = open(metaFileName, encoding='utf-8')
     except:
       return ''
     return '<a target="_new" href="%s%s%s.meta">m</a> %s ' % (Setup.albumLoc, album.getLinkPath(), os.sep, Setup.seperator) 

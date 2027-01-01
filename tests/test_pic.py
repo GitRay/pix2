@@ -22,9 +22,10 @@ class TestPicMethods(unittest.TestCase):
         # Try to convert picture and make sure it's a JPEG (JFIF in the header)
         this_Pic = Pic(this_handler.start_response, pic_path)
         pic_iterator = this_Pic.spitOutResizedImage('thumb')
-        first_part_of_file = str(list(pic_iterator)[0])
+        # FileWrapper yields 128 KiB blocks. JFIF is in the header, so the first block is more than enough.
+        first_part_of_file = next(pic_iterator)
         pic_iterator.close()
-        self.assertTrue('JFIF' in first_part_of_file)
+        self.assertTrue(b'JFIF' in first_part_of_file)
         
     def test_wrong_mode_error(self):
         # this file was causing PIL to throw a wrong mode error
@@ -36,9 +37,10 @@ class TestPicMethods(unittest.TestCase):
         # Try to convert picture and make sure it's a JPEG (JFIF in the header)
         this_Pic = Pic(this_handler.start_response, pic_path)
         pic_iterator = this_Pic.spitOutResizedImage('thumb')
-        first_part_of_file = str(list(pic_iterator)[0])
+        # FileWrapper yields 128 KiB blocks. JFIF is in the header, so the first block is more than enough.
+        first_part_of_file = next(pic_iterator)
         pic_iterator.close()
-        self.assertTrue('JFIF' in first_part_of_file)
+        self.assertTrue(b'JFIF' in first_part_of_file)
         
     def test_div_zero_error(self):
         # this file was causing PIL to throw ZeroDivisionError
@@ -50,9 +52,10 @@ class TestPicMethods(unittest.TestCase):
         # Try to convert picture and make sure it's a JPEG (JFIF in the header)
         this_Pic = Pic(this_handler.start_response, pic_path)
         pic_iterator = this_Pic.spitOutResizedImage('thumb')
-        first_part_of_file = str(list(pic_iterator)[0])
+        # FileWrapper yields 128 KiB blocks. JFIF is in the header, so the first block is more than enough.
+        first_part_of_file = next(pic_iterator)
         pic_iterator.close()
-        self.assertTrue('JFIF' in first_part_of_file)
+        self.assertTrue(b'JFIF' in first_part_of_file)
         
     def test_value_error(self):
         # this file was causing PIL to throw a ValueError
@@ -64,9 +67,10 @@ class TestPicMethods(unittest.TestCase):
         # Try to convert picture and make sure it's a JPEG (JFIF in the header)
         this_Pic = Pic(this_handler.start_response, pic_path)
         pic_iterator = this_Pic.spitOutResizedImage('thumb')
-        first_part_of_file = str(list(pic_iterator)[0])
+        # FileWrapper yields 128 KiB blocks. JFIF is in the header, so the first block is more than enough.
+        first_part_of_file = next(pic_iterator)
         pic_iterator.close()
-        self.assertTrue('JFIF' in first_part_of_file)
+        self.assertTrue(b'JFIF' in first_part_of_file)
 
     def test_filenotfound_error(self):
         # this file was causing pix2 to throw a FileNotFoundError
@@ -78,9 +82,10 @@ class TestPicMethods(unittest.TestCase):
         # Try to convert picture and make sure it's a JPEG (JFIF in the header)
         this_Pic = Pic(this_handler.start_response, pic_path)
         pic_iterator = this_Pic.spitOutResizedImage('thumb')
-        first_part_of_file = str(list(pic_iterator)[0])
+        # FileWrapper yields 128 KiB blocks. JFIF is in the header, so the first block is more than enough.
+        first_part_of_file = next(pic_iterator)
         pic_iterator.close()
-        self.assertTrue('JFIF' in first_part_of_file)
+        self.assertTrue(b'JFIF' in first_part_of_file)
 
     def test_os_error(self):
         # this file was causing pix2 to throw a OSError
@@ -92,9 +97,10 @@ class TestPicMethods(unittest.TestCase):
         # Try to convert picture and make sure it's a JPEG (JFIF in the header)
         this_Pic = Pic(this_handler.start_response, pic_path)
         pic_iterator = this_Pic.spitOutResizedImage('thumb')
-        first_part_of_file = str(list(pic_iterator)[0])
+        # FileWrapper yields 128 KiB blocks. JFIF is in the header, so the first block is more than enough.
+        first_part_of_file = next(pic_iterator)
         pic_iterator.close()
-        self.assertTrue('JFIF' in first_part_of_file)
+        self.assertTrue(b'JFIF' in first_part_of_file)
     
     @unittest.skip('maybe not really a bug')
     def test_mac_aliases(self):
@@ -108,9 +114,10 @@ class TestPicMethods(unittest.TestCase):
         # Try to convert picture and make sure it's a JPEG (JFIF in the header)
         this_Pic = Pic(this_handler.start_response, pic_path)
         pic_iterator = this_Pic.spitOutResizedImage('thumb')
-        first_part_of_file = str(list(pic_iterator)[0])
+        # FileWrapper yields 128 KiB blocks. JFIF is in the header, so the first block is more than enough.
+        first_part_of_file = next(pic_iterator)
         pic_iterator.close()
-        #self.assertTrue('JFIF' in first_part_of_file)
+        #self.assertTrue(b'JFIF' in first_part_of_file)
     
 
     def test_whole_directory(self):

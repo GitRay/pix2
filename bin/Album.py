@@ -1,16 +1,5 @@
-from __future__ import print_function
-# Python 2 has no "FileNotFoundError"
-try:
-  FileNotFoundError
-except:
-  class FileNotFoundError(IOError):
-    pass
-  
-import sys, os, string, cgi
-try:
-  from html import escape
-except ImportError:
-  from cgi import escape
+import sys, os, string
+from html import escape
 
 from Pic import Pic
 import Setup
@@ -92,7 +81,7 @@ class Album:
   def getPics(self):
     process_meta = True
     try:
-      metaFile = open('%s%s.meta' % (self.albumDir, os.sep))
+      metaFile = open('%s%s.meta' % (self.albumDir, os.sep), encoding='utf-8')
     except IOError:
       process_meta = False
 
@@ -162,7 +151,7 @@ class Album:
   def getDescription(self):
     # TODO: support yappa-style info.txt and caption.txt files
     try:
-      metaFile = open('%s%s.meta' % (self.albumDir, os.sep))
+      metaFile = open('%s%s.meta' % (self.albumDir, os.sep), encoding='utf-8')
     except:
       return ''
 

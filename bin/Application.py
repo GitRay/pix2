@@ -1,10 +1,5 @@
-from __future__ import print_function
-import cgi, os, sys, traceback, posixpath, mimetypes, wsgiref, random
-# python3 has different urllib paths
-try:
-    from urllib import unquote_plus
-except:
-    from urllib.parse import unquote_plus
+import os, sys, traceback, posixpath, mimetypes, wsgiref, random
+from urllib.parse import parse_qs
 from Presenter import Presenter
 from Pic import Pic
 from Album import Album
@@ -36,7 +31,7 @@ class Application():
 #            if 'css' in str(environ[x]):
 #                print('{}: {}'.format(x,environ[x]))
         try:
-            iForm = cgi.FieldStorage(fp=environ['wsgi.input'], environ=environ.copy())
+            iForm = self._parseForm(environ)
             
             album       = self._getArg(iForm, 'album')
             pic         = self._getArg(iForm, 'pic')
@@ -140,11 +135,35 @@ class Application():
             traceback.print_exc(file=sys.stderr)
         return []
         
+    def _parseForm(self, environ):
+        # Parse GET query parameters and, when present, a POSTed form body.
+        # cgi.FieldStorage used to do this, but the cgi module is deprecated
+        # in Python 3.11+ and was removed in Python 3.13.
+        parsed = {}
+        query_string = environ.get('QUERY_STRING', '')
+        if query_string:
+            parsed.update(parse_qs(query_string, keep_blank_values=True))
+
+        if environ.get('REQUEST_METHOD', 'GET').upper() == 'POST':
+            try:
+                content_length = int(environ.get('CONTENT_LENGTH') or 0)
+            except (TypeError, ValueError):
+                content_length = 0
+            body = environ['wsgi.input'].read(content_length) if content_length > 0 else b''
+            if isinstance(body, bytes):
+                body = body.decode('utf-8', 'replace')
+            content_type = environ.get('CONTENT_TYPE', '')
+            if body and ('application/x-www-form-urlencoded' in content_type or content_type == ''):
+                parsed.update(parse_qs(body, keep_blank_values=True))
+
+        form = {}
+        for key, values in parsed.items():
+            form[key] = values[0] if values else ''
+        return form
+
     def _getArg(self, aForm, aKey):
-        if aKey in aForm: 
-            #print '<!-- %s: %s -->' % (aKey, aForm[aKey].value)
-            return unquote_plus(aForm[aKey].value) 
-        return ''
+        # parse_qs already decoded the value, so do not unquote again.
+        return aForm.get(aKey, '')
     
     # setup known mimetypes for serving static files
     if not mimetypes.inited:

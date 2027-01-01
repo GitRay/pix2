@@ -1,24 +1,8 @@
-#!/usr/bin/python
-from __future__ import print_function
+#!/usr/bin/env python3
 
-import sys, os, string, subprocess, shutil, cgi, posixpath, errno, copy, wsgiref.util, posixpath, warnings, hashlib, imghdr
-# python3 has different urllib paths
-try:
-    from urllib import quote_plus, quote, urlencode
-except:
-    from urllib.parse import quote_plus, quote, urlencode
-
-# Python 3 does not have a separate "cPickle"
-try:
-    import cPickle as pickle
-except ImportError:
-    import pickle
-
-# cgi.escape triggers a depricated warning in Python 3.2
-try:
-  from html import escape
-except ImportError:
-  from cgi import escape
+import sys, os, string, subprocess, shutil, posixpath, errno, copy, wsgiref.util, posixpath, warnings, hashlib, pickle
+from urllib.parse import quote_plus, quote, urlencode
+from html import escape
 
 import Setup
 
@@ -28,6 +12,67 @@ if (Setup.USE_PIL):
   except ImportError:
     print("You specify PIL in Setup.py, but you do not have PIL installed.\nGet PIL at http://www.pythonware.com/products/pil",file=sys.stderr)
     Setup.USE_PIL = False
+
+
+def guess_image_type(pic_path):
+  # Replacement for the removed imghdr module. Return values match the names
+  # previously produced by imghdr.what() for formats pix2 already supports.
+  try:
+    with open(pic_path, 'rb') as image_file:
+      header = image_file.read(32)
+  except OSError:
+    return None
+  if header.startswith(b'\xff\xd8\xff'):
+    return 'jpeg'
+  if header.startswith(b'\x89PNG\r\n\x1a\n'):
+    return 'png'
+  if header.startswith(b'GIF87a') or header.startswith(b'GIF89a'):
+    return 'gif'
+  if header.startswith(b'II*\x00') or header.startswith(b'MM\x00*'):
+    return 'tiff'
+  if header.startswith(b'BM'):
+    return 'bmp'
+  if header.startswith(b'8BPS'):
+    return 'psd'
+  return None
+
+
+def _resample_filter():
+  if hasattr(Image, 'Resampling'):
+    return Image.Resampling.LANCZOS
+  if hasattr(Image, 'LANCZOS'):
+    return Image.LANCZOS
+  return Image.ANTIALIAS
+
+
+def _transpose_method(name):
+  if hasattr(Image, 'Transpose'):
+    return getattr(Image.Transpose, name)
+  return getattr(Image, name)
+
+
+def _exif_orientation(image):
+  # Pillow 10 deprecated the private _getexif() method; Pillow 13 removed it.
+  # Orientation lives in IFD0, so the public getexif() mapping is enough.
+  try:
+    warnings.simplefilter("ignore")
+    if hasattr(image, 'getexif'):
+      exif_data = image.getexif()
+    elif hasattr(image, '_getexif'):
+      exif_data = image._getexif()
+    else:
+      exif_data = None
+    warnings.resetwarnings()
+  except (AttributeError, IOError, ZeroDivisionError, ValueError, IndexError):
+    return 1
+  if not exif_data:
+    return 1
+  try:
+    # I got the number for the EXIF "Orientation" field (274) from PIL.ExifTags.TAGS
+    return exif_data.get(274, 1)
+  except AttributeError:
+    return 1
+
 
 class Pic:
 
@@ -179,18 +224,7 @@ class Pic:
       [self.picDim[0], self.picDim[1]] = this_image.size
       self.picFormat = this_image.format
       # get the rotation
-      try:
-        warnings.simplefilter("ignore")
-        this_exif = this_image._getexif()
-        warnings.resetwarnings()
-      except (AttributeError,IOError,ZeroDivisionError,ValueError, IndexError):
-        # this file has no EXIF data (might be a TIFF) or data could be missing or corrupt
-        this_exif = {}
-      if this_exif:
-        # I got the number for the EXIF "Orientation" field (274) from PIL.ExifTags.TAGS
-        self.picOrientation = this_exif.get(274,1)
-      else:
-        self.picOrientation = 1
+      self.picOrientation = _exif_orientation(this_image)
   
 
   def getPicDimsWithIM(self):
@@ -220,7 +254,7 @@ class Pic:
       # file has no extension - see if we can still figure it out
       # Needed to do this because many of my old pictures came from Mac, which
       # formerly did not make much use of extensions.
-      this_type = imghdr.what(self.picPath)
+      this_type = guess_image_type(self.picPath)
       if not this_type is None:
         tail = this_type.upper()
       print('Missing extension, guess: {} in {}'.format(tail, self.picPath), file=sys.stderr)
@@ -268,12 +302,12 @@ class Pic:
 
     try:
       # This is the pix-style meta file
-      metaFile = open('%s%s.meta' % (dir, os.sep))
+      metaFile = open('%s%s.meta' % (dir, os.sep), encoding='utf-8')
       meta_separator = '='
     except:
       try:
         # This is the yappa-style meta file 
-        metaFile = open(os.path.join(dir,'captions.txt'))
+        metaFile = open(os.path.join(dir,'captions.txt'), encoding='utf-8')
         meta_separator = '|'
       except:
         return ''
@@ -350,21 +384,21 @@ class Pic:
         if self.picOrientation == 3:
           # Rotation 180
           originalImage.draft("RGB",tuple(self.picDim))
-          newImage = originalImage.transpose(Image.ROTATE_180)
+          newImage = originalImage.transpose(_transpose_method('ROTATE_180'))
         elif self.picOrientation == 6:
           # Rotation 270
           originalImage.draft("RGB",tuple(self.picDim[::-1]))
-          newImage = originalImage.transpose(Image.ROTATE_270)
+          newImage = originalImage.transpose(_transpose_method('ROTATE_270'))
         elif self.picOrientation == 8:
           # Rotation 90
           originalImage.draft("RGB",tuple(self.picDim[::-1]))
-          newImage = originalImage.transpose(Image.ROTATE_90)
+          newImage = originalImage.transpose(_transpose_method('ROTATE_90'))
         else:
           # Leave it alone
           originalImage.draft("RGB",tuple(self.picDim))
           newImage = originalImage
         
-        newImage = newImage.resize((this_image['width'], this_image['height']),Image.ANTIALIAS)
+        newImage = newImage.resize((this_image['width'], this_image['height']), _resample_filter())
         newImage = newImage.convert("RGB")
         newImage.save(this_image['path'])
 
@@ -395,10 +429,9 @@ class Pic:
     try:
       os.makedirs(head)
     except OSError as exception:
+      # On Python 3, FileExistsError is an OSError and Windows uses errno.EEXIST
+      # as well. The old WindowsError/183 branch is unnecessary and breaks Unix.
       if exception.errno != errno.EEXIST:
-          raise
-    except WindowsError as exception:
-      if exception.errno != 183: # Cannot create a file when that file already exists
           raise
     [_, tail] = os.path.split(self.picPath)
     [f_name, f_ext] = os.path.splitext(tail)
@@ -494,10 +527,6 @@ class Pic:
   def __repr__(self):
     return "Pic(%r)" % self.picPath
 
-
-  # Python 3 does not support __cmp__ or the cmp function. Need to add __lt__
-  def __cmp__(self,other):
-    return cmp(self.getName(),other.getName())
 
   # Python 3 needs a less than method to support sorting.
   def __lt__(self, other):
