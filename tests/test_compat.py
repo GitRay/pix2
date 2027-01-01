@@ -100,6 +100,51 @@ class TestCompatMethods(unittest.TestCase):
         self.assertLess(low, 80)
         self.assertGreater(high - low, 80)
 
+    def test_16bit_scale_keeps_stored_exposure(self):
+        from Pic import _scale_to_8bit
+        from PIL import Image
+
+        # A 16-bit file whose brightest sample is well below 65535 should stay
+        # dark. Stretching it to full white would change the stored exposure.
+        source = Image.new('I;16', (4, 1))
+        for index, value in enumerate((0, 1000, 20000, 30000)):
+            source.putpixel((index, 0), value)
+        scaled = _scale_to_8bit(source)
+        pixels = [scaled.getpixel((index, 0)) for index in range(4)]
+        self.assertEqual(pixels, [0, 3, 77, 116])
+        self.assertLess(scaled.getextrema()[1], 200)
+
+        full_scale = Image.new('I;16', (2, 1))
+        full_scale.putpixel((0, 0), 0)
+        full_scale.putpixel((1, 0), 65535)
+        scaled_full = _scale_to_8bit(full_scale)
+        self.assertEqual(
+            [scaled_full.getpixel((0, 0)), scaled_full.getpixel((1, 0))],
+            [0, 255],
+        )
+
+        import Setup
+        convert = Setup.pathToConvert if os.path.isfile(Setup.pathToConvert) else None
+        if convert:
+            import subprocess
+            import tempfile
+            handle, source_path = tempfile.mkstemp(suffix='.tif')
+            os.close(handle)
+            output_path = source_path + '.8.tif'
+            try:
+                source.save(source_path)
+                subprocess.check_call([convert, source_path, '-depth', '8', output_path])
+                imagemagick = Image.open(output_path).convert('L')
+                self.assertEqual(
+                    [imagemagick.getpixel((index, 0)) for index in range(4)],
+                    pixels,
+                )
+            finally:
+                if os.path.isfile(source_path):
+                    os.remove(source_path)
+                if os.path.isfile(output_path):
+                    os.remove(output_path)
+
     def test_16bit_tiff_thumbnail_has_contrast(self):
         pic_path = os.path.abspath(os.path.join(
             os.pardir, 'test_album', 'girls', 'ray_img904.tif'

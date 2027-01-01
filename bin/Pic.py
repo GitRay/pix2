@@ -51,18 +51,22 @@ def _transpose_method(name):
   return getattr(Image, name)
 
 
-def _normalize_image_mode(image):
-  # Current Pillow can resize 16-bit TIFF modes, but converting those values
-  # straight to RGB clips them into a washed-out or blank JPEG. Scale to 8-bit
-  # first so thumbnails keep the original contrast.
+def _scale_to_8bit(image):
+  # Pillow clips values above 255 when converting to L or RGB, which washes
+  # out 16-bit images. ImageMagick maps the full 16-bit range 0..65535 onto
+  # 0..255 and leaves the stored exposure unchanged. Use that same fixed scale
+  # so the Pillow path and the ImageMagick fallback keep the same brightness.
   if image.mode in ('I;16', 'I;16B', 'I;16L', 'I;16N', 'I'):
     image_i = image.convert('I')
-    extrema = image_i.getextrema()
-    max_val = extrema[1] if extrema else 0
-    if max_val > 255:
+    max_val = image_i.getextrema()[1]
+    if image.mode == 'I' and max_val <= 255:
+      return image_i.convert('L')
+    if max_val > 65535:
+      # Rare 32-bit samples: scale from the brightest value so they stay visible.
       scale = 255.0 / float(max_val)
-      image_i = image_i.point(lambda value: value * scale)
-    return image_i.convert('L')
+    else:
+      scale = 255.0 / 65535.0
+    return image_i.point(lambda value: value * scale).convert('L')
   return image
 
 
@@ -397,7 +401,7 @@ class Pic:
             sys.stderr = old_stderr
             raise
         sys.stderr = old_stderr
-        originalImage = _normalize_image_mode(originalImage)
+        originalImage = _scale_to_8bit(originalImage)
         if self.picOrientation == 3:
           # Rotation 180
           originalImage.draft("RGB",tuple(self.picDim))
