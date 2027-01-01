@@ -60,8 +60,10 @@ class TestCompatMethods(unittest.TestCase):
         ))
         self.assertEqual(guess_image_type(source), 'jpeg')
 
-        handle, temp_path = tempfile.mkstemp(prefix='pix2_noext_')
+        album_dir = os.path.abspath(os.path.join(os.pardir, 'test_album', 'other'))
+        handle, temp_path = tempfile.mkstemp(prefix='pix2_noext_', dir=album_dir)
         os.close(handle)
+        pickle_path = None
         try:
             shutil.copyfile(source, temp_path)
             self.assertEqual(guess_image_type(temp_path), 'jpeg')
@@ -74,7 +76,7 @@ class TestCompatMethods(unittest.TestCase):
         finally:
             if os.path.isfile(temp_path):
                 os.remove(temp_path)
-            if 'pickle_path' in locals() and os.path.isfile(pickle_path):
+            if pickle_path and os.path.isfile(pickle_path):
                 os.remove(pickle_path)
 
 
