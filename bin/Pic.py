@@ -51,6 +51,21 @@ def _transpose_method(name):
   return getattr(Image, name)
 
 
+def _normalize_image_mode(image):
+  # Current Pillow can resize 16-bit TIFF modes, but converting those values
+  # straight to RGB clips them into a washed-out or blank JPEG. Scale to 8-bit
+  # first so thumbnails keep the original contrast.
+  if image.mode in ('I;16', 'I;16B', 'I;16L', 'I;16N', 'I'):
+    image_i = image.convert('I')
+    extrema = image_i.getextrema()
+    max_val = extrema[1] if extrema else 0
+    if max_val > 255:
+      scale = 255.0 / float(max_val)
+      image_i = image_i.point(lambda value: value * scale)
+    return image_i.convert('L')
+  return image
+
+
 def _exif_orientation(image):
   # Pillow 10 deprecated the private _getexif() method; Pillow 13 removed it.
   # Orientation lives in IFD0, so the public getexif() mapping is enough.
@@ -382,6 +397,7 @@ class Pic:
             sys.stderr = old_stderr
             raise
         sys.stderr = old_stderr
+        originalImage = _normalize_image_mode(originalImage)
         if self.picOrientation == 3:
           # Rotation 180
           originalImage.draft("RGB",tuple(self.picDim))

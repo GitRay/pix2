@@ -79,6 +79,40 @@ class TestCompatMethods(unittest.TestCase):
             if pickle_path and os.path.isfile(pickle_path):
                 os.remove(pickle_path)
 
+    def _assert_thumbnail_has_contrast(self, pic_path):
+        from Pic import Pic
+        from PIL import Image
+        import wsgiref.simple_server
+
+        this_handler = wsgiref.simple_server.ServerHandler(
+            sys.stdin, sys.stdout, sys.stderr, os.environ
+        )
+        this_Pic = Pic(this_handler.start_response, pic_path)
+        thumb_path = this_Pic.resizedDict['thumb']['path']
+        if os.path.isfile(thumb_path):
+            os.remove(thumb_path)
+        pic_iterator = this_Pic.spitOutResizedImage('thumb')
+        jpeg_bytes = b''.join(pic_iterator)
+        pic_iterator.close()
+        self.assertTrue(b'JFIF' in jpeg_bytes)
+        thumb = Image.open(thumb_path)
+        low, high = thumb.convert('L').getextrema()
+        self.assertLess(low, 80)
+        self.assertGreater(high - low, 80)
+
+    def test_16bit_tiff_thumbnail_has_contrast(self):
+        pic_path = os.path.abspath(os.path.join(
+            os.pardir, 'test_album', 'girls', 'ray_img904.tif'
+        ))
+        self._assert_thumbnail_has_contrast(pic_path)
+
+    def test_16bit_stella_tiff_thumbnail_has_contrast(self):
+        pic_path = os.path.abspath(os.path.join(
+            os.pardir, 'test_album', 'other',
+            'Stella, on back - Q.A.C. Speech Day - June 14, 1975 L. to R. Two male teachers, Mrs. Elhhetih, Mrs. Lacey, Mde De Nehludoff, Y.T., Mrs. Bisade, Mrs. Abdullehi - principal - and Mrs. Abbe Kyari - wife of the then Governor of Keduna State.tif'
+        ))
+        self._assert_thumbnail_has_contrast(pic_path)
+
 
 if __name__ == '__main__':
     unittest.main()
