@@ -135,6 +135,50 @@ class TestAlbumMetaOrder(unittest.TestCase):
             shutil.rmtree(album_dir)
             shutil.rmtree(cache_dir, ignore_errors=True)
 
+    def test_unclosed_description_block_keeps_later_lines_as_description(self):
+        source = os.path.abspath(os.path.join(
+            os.pardir, 'test_album', 'girls', '3168492054_f3e460f2a5_z_d.jpg'
+        ))
+        album_dir = tempfile.mkdtemp(
+            prefix='pix2_meta_order_',
+            dir=os.path.abspath(os.path.join(os.pardir, 'test_album')),
+        )
+        try:
+            for name in ('aaa.jpg', 'mmm.jpg', 'zzz.jpg'):
+                shutil.copyfile(source, os.path.join(album_dir, name))
+            # With no closing tag, the rest of the file stays description text.
+            # Those picture lines do not set order or comments.
+            with open(os.path.join(album_dir, '.meta'), 'w', encoding='utf-8') as meta:
+                meta.write('<album description>\n')
+                meta.write('album text\n')
+                meta.write('mmm.jpg = swallowed comment\n')
+                meta.write('aaa.jpg = also swallowed\n')
+
+            from Album import Album
+            import wsgiref.simple_server
+            handler = wsgiref.simple_server.ServerHandler(
+                sys.stdin, sys.stdout, sys.stderr, os.environ
+            )
+            album = Album(album_dir, handler.start_response)
+            pics = album.getPics()
+            self.assertEqual(
+                [pic.getFileName() for pic in pics],
+                ['aaa.jpg', 'mmm.jpg', 'zzz.jpg'],
+            )
+            comments = dict((pic.getFileName(), pic.getComment()) for pic in pics)
+            self.assertEqual(comments['aaa.jpg'], '')
+            self.assertEqual(comments['mmm.jpg'], '')
+            self.assertEqual(comments['zzz.jpg'], '')
+            description = album.getDescription()
+            self.assertIn('album text', description)
+            self.assertIn('mmm.jpg = swallowed comment', description)
+            self.assertIn('aaa.jpg = also swallowed', description)
+        finally:
+            import Setup
+            cache_dir = os.path.join(Setup.pathToPicCache, os.path.basename(album_dir))
+            shutil.rmtree(album_dir)
+            shutil.rmtree(cache_dir, ignore_errors=True)
+
     def test_comment_keeps_text_after_a_second_equals_sign(self):
         source = os.path.abspath(os.path.join(
             os.pardir, 'test_album', 'girls', '3168492054_f3e460f2a5_z_d.jpg'
