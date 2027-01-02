@@ -279,6 +279,36 @@ class TestAlbumMetaOrder(unittest.TestCase):
             shutil.rmtree(album_dir)
             shutil.rmtree(cache_dir, ignore_errors=True)
 
+    def _page_title(self, page):
+        start = page.index(b'<title>') + len(b'<title>')
+        end = page.index(b'</title>')
+        return page[start:end]
+
+    def test_album_title_omits_the_picture_name_until_a_picture_is_selected(self):
+        # An album request builds Pic(''), whose path is the working directory.
+        # The title should follow the breadcrumb and name a picture only when
+        # that request selected a recognized picture.
+        status, album_page = self._wsgi_request('album=girls')
+        self.assertTrue(status.startswith('200'), status)
+        self.assertEqual(self._page_title(album_page), b'pix  &raquo; girls')
+        self.assertIn(b'<a href="?album=girls">girls</a>', album_page)
+
+        status, picture_page = self._wsgi_request(
+            'album=girls&pic=IMG_20130512_103812.jpg'
+        )
+        self.assertTrue(status.startswith('200'), status)
+        self.assertEqual(
+            self._page_title(picture_page),
+            b'pix  &raquo; girls &raquo; IMG_20130512_103812',
+        )
+
+        status, unrecognized_page = self._wsgi_request(
+            'album=girls&pic=DSC01202.JPG'
+        )
+        self.assertTrue(status.startswith('200'), status)
+        self.assertEqual(self._page_title(unrecognized_page), b'pix  &raquo; girls')
+        self.assertNotIn(b'DSC01202', self._page_title(unrecognized_page))
+
 
 if __name__ == '__main__':
     unittest.main()

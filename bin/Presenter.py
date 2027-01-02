@@ -97,10 +97,12 @@ class Presenter:
       albumSep = ''
 
     picSep = ' %s ' % (Setup.seperator)
-    if (pic.getName() == ''):
+    picName = pic
+    if not pic.isPic:
       picSep = ''
+      picName = ''
 
-    return "%s%s%s%s" % (albumSep, album.getName().decode(), picSep, pic)
+    return "%s%s%s%s" % (albumSep, album.getName().decode(), picSep, picName)
 
 
   def formatAlbums(self, album):
