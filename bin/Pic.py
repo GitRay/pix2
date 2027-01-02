@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-import sys, os, string, subprocess, shutil, posixpath, errno, copy, wsgiref.util, posixpath, warnings, hashlib, json, stat
+import sys, os, subprocess, shutil, posixpath, errno, copy, wsgiref.util, posixpath, warnings, hashlib, json, stat
 from urllib.parse import quote_plus, quote, urlencode
 from html import escape
 
@@ -417,8 +417,6 @@ class Pic:
       return ''
 
     pathAndName = self.getOriginal()
-    #nameBegin = string.rfind(pathAndName, os.sep)
-    #dir = pathAndName[:nameBegin]
     [dir, fileName] = os.path.split(pathAndName)
 
     try:
@@ -433,8 +431,6 @@ class Pic:
       except:
         return ''
 
-    #fileName = pathAndName[nameBegin + 1:]
-
     with metaFile:
       inDescription = False
       for metaLine in metaFile:
@@ -448,14 +444,9 @@ class Pic:
           if inDescription:
             continue
         if meta_separator in metaLine:
-        #if string.find(metaLine, meta_separator) != -1:
-          splitMetaLine = metaLine.split(meta_separator)
-          #splitMetaLine = string.split(metaLine, meta_separator)
-          imageName = splitMetaLine[0].strip()
-          #imageName = string.strip(splitMetaLine[0])
-          if (imageName == fileName):
-            return splitMetaLine[1].strip()
-            #return string.strip(splitMetaLine[1])
+          imageName, comment = metaLine.split(meta_separator, 1)
+          if imageName.strip() == fileName:
+            return comment.strip()
       return ''
 
   def resizeCalcs(self, max_width, max_height, orig_width, orig_height):

@@ -135,6 +135,39 @@ class TestAlbumMetaOrder(unittest.TestCase):
             shutil.rmtree(album_dir)
             shutil.rmtree(cache_dir, ignore_errors=True)
 
+    def test_comment_keeps_text_after_a_second_equals_sign(self):
+        source = os.path.abspath(os.path.join(
+            os.pardir, 'test_album', 'girls', '3168492054_f3e460f2a5_z_d.jpg'
+        ))
+        album_dir = tempfile.mkdtemp(
+            prefix='pix2_meta_order_',
+            dir=os.path.abspath(os.path.join(os.pardir, 'test_album')),
+        )
+        album_name = os.path.basename(album_dir)
+        try:
+            shutil.copyfile(source, os.path.join(album_dir, 'aaa.jpg'))
+            with open(os.path.join(album_dir, '.meta'), 'w', encoding='utf-8') as meta:
+                meta.write('aaa.jpg = before = after\n')
+
+            from Album import Album
+            import wsgiref.simple_server
+            handler = wsgiref.simple_server.ServerHandler(
+                sys.stdin, sys.stdout, sys.stderr, os.environ
+            )
+            album = Album(album_dir, handler.start_response)
+            self.assertEqual(album.getPics()[0].getComment(), 'before = after')
+
+            status, picture_page = self._wsgi_request(
+                'album=%s&pic=aaa.jpg' % album_name
+            )
+            self.assertTrue(status.startswith('200'), status)
+            self.assertIn(b'before = after', picture_page)
+        finally:
+            import Setup
+            cache_dir = os.path.join(Setup.pathToPicCache, album_name)
+            shutil.rmtree(album_dir)
+            shutil.rmtree(cache_dir, ignore_errors=True)
+
     def _wsgi_request(self, query):
         from Application import Application
         app = Application()
