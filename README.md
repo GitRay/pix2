@@ -81,3 +81,8 @@ The template file is 'pix/bin/template.html' it's just a simple html document, y
 ## trouble shooting
 - Does the wsgi server have permission to read the pictures directory and write to the pic_cache directory?
 - Does the webserver have read access to the static files and the pic_cache directory?
+
+## license
+pix2 is free software under the GNU General Public License. The original [pix project on SourceForge](https://sourceforge.net/projects/pix/) is listed as GPLv2, and the source files grant version 2 of the license, or (at your option) any later version. The full license text is in [LICENSE](LICENSE).
+
+`bin/Setup.py` is an exception: its author released that one file into the public domain. The rest of pix2 remains under the GPL.
