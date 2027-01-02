@@ -173,9 +173,78 @@ class TestAlbumMetaOrder(unittest.TestCase):
             self.assertIn('album text', description)
             self.assertIn('mmm.jpg = swallowed comment', description)
             self.assertIn('aaa.jpg = also swallowed', description)
+
+            status, album_page = self._wsgi_request(
+                'album=' + os.path.basename(album_dir)
+            )
+            self.assertTrue(status.startswith('200'), status)
+            self.assertIn(b'album text', album_page)
+            self.assertIn(b'mmm.jpg = swallowed comment', album_page)
+            self.assertIn(b'aaa.jpg = also swallowed', album_page)
+            comment_start = album_page.index(b'id="comment"')
+            comment_end = album_page.index(b'id="album_desc"')
+            self.assertNotIn(b'swallowed', album_page[comment_start:comment_end])
         finally:
             import Setup
             cache_dir = os.path.join(Setup.pathToPicCache, os.path.basename(album_dir))
+            shutil.rmtree(album_dir)
+            shutil.rmtree(cache_dir, ignore_errors=True)
+
+    def test_picture_line_before_description_still_sets_order_and_comment(self):
+        source = os.path.abspath(os.path.join(
+            os.pardir, 'test_album', 'girls', '3168492054_f3e460f2a5_z_d.jpg'
+        ))
+        album_dir = tempfile.mkdtemp(
+            prefix='pix2_meta_order_',
+            dir=os.path.abspath(os.path.join(os.pardir, 'test_album')),
+        )
+        album_name = os.path.basename(album_dir)
+        try:
+            for name in ('aaa.jpg', 'mmm.jpg', 'zzz.jpg'):
+                shutil.copyfile(source, os.path.join(album_dir, name))
+            # A picture line above the description block should still set
+            # order and the comment. The description block can appear later.
+            with open(os.path.join(album_dir, '.meta'), 'w', encoding='utf-8') as meta:
+                meta.write('zzz.jpg = before the description\n')
+                meta.write('mmm.jpg = also before the description\n')
+                meta.write('<album description>\n')
+                meta.write('description after the picture lines\n')
+                meta.write('aaa.jpg = this line stays description text\n')
+                meta.write('</album description>\n')
+
+            from Album import Album
+            import wsgiref.simple_server
+            handler = wsgiref.simple_server.ServerHandler(
+                sys.stdin, sys.stdout, sys.stderr, os.environ
+            )
+            album = Album(album_dir, handler.start_response)
+            pics = album.getPics()
+            self.assertEqual(
+                [pic.getFileName() for pic in pics],
+                ['zzz.jpg', 'mmm.jpg', 'aaa.jpg'],
+            )
+            comments = dict((pic.getFileName(), pic.getComment()) for pic in pics)
+            self.assertEqual(comments['zzz.jpg'], 'before the description')
+            self.assertEqual(comments['mmm.jpg'], 'also before the description')
+            self.assertEqual(comments['aaa.jpg'], '')
+            self.assertIn(
+                'description after the picture lines',
+                album.getDescription(),
+            )
+
+            status, album_page = self._wsgi_request('album=' + album_name)
+            self.assertTrue(status.startswith('200'), status)
+            self.assertIn(b'description after the picture lines', album_page)
+            self.assertIn(b'aaa.jpg = this line stays description text', album_page)
+
+            status, picture_page = self._wsgi_request(
+                'album=%s&pic=zzz.jpg' % album_name
+            )
+            self.assertTrue(status.startswith('200'), status)
+            self.assertIn(b'before the description', picture_page)
+        finally:
+            import Setup
+            cache_dir = os.path.join(Setup.pathToPicCache, album_name)
             shutil.rmtree(album_dir)
             shutil.rmtree(cache_dir, ignore_errors=True)
 
