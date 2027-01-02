@@ -90,6 +90,50 @@ class TestAlbumMetaOrder(unittest.TestCase):
             shutil.rmtree(album_dir)
             shutil.rmtree(cache_dir, ignore_errors=True)
 
+    def test_album_description_lines_do_not_set_picture_order_or_comments(self):
+        source = os.path.abspath(os.path.join(
+            os.pardir, 'test_album', 'girls', '3168492054_f3e460f2a5_z_d.jpg'
+        ))
+        album_dir = tempfile.mkdtemp(
+            prefix='pix2_meta_order_',
+            dir=os.path.abspath(os.path.join(os.pardir, 'test_album')),
+        )
+        try:
+            for name in ('aaa.jpg', 'mmm.jpg', 'zzz.jpg'):
+                shutil.copyfile(source, os.path.join(album_dir, name))
+            # A description line can contain '=' and even a picture filename.
+            # It should stay description text: mmm.jpg remains in the
+            # alphabetical remainder, and its comment comes only from a
+            # picture line outside the description block.
+            with open(os.path.join(album_dir, '.meta'), 'w', encoding='utf-8') as meta:
+                meta.write('<album description>\n')
+                meta.write('mmm.jpg = this is description text, not a comment\n')
+                meta.write('</album description>\n')
+                meta.write('aaa.jpg = real comment\n')
+                meta.write('zzz.jpg =\n')
+
+            from Album import Album
+            import wsgiref.simple_server
+            handler = wsgiref.simple_server.ServerHandler(
+                sys.stdin, sys.stdout, sys.stderr, os.environ
+            )
+            album = Album(album_dir, handler.start_response)
+            pics = album.getPics()
+            self.assertEqual(
+                [pic.getFileName() for pic in pics],
+                ['aaa.jpg', 'zzz.jpg', 'mmm.jpg'],
+            )
+            comments = dict((pic.getFileName(), pic.getComment()) for pic in pics)
+            self.assertEqual(comments['aaa.jpg'], 'real comment')
+            self.assertEqual(comments['mmm.jpg'], '')
+            self.assertEqual(comments['zzz.jpg'], '')
+            self.assertIn('mmm.jpg = this is description text, not a comment', album.getDescription())
+        finally:
+            import Setup
+            cache_dir = os.path.join(Setup.pathToPicCache, os.path.basename(album_dir))
+            shutil.rmtree(album_dir)
+            shutil.rmtree(cache_dir, ignore_errors=True)
+
 
 if __name__ == '__main__':
     unittest.main()

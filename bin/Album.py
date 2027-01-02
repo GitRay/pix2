@@ -90,7 +90,16 @@ class Album:
     if process_meta:
       with metaFile:
         displayPics = []
+        inDescription = False
         for metaLine in metaFile:
+          if metaLine.find('<album description>') == 0:
+            inDescription = True
+            continue
+          elif metaLine.find('</album description>') == 0:
+            inDescription = False
+            continue
+          if inDescription:
+            continue
           if '=' in metaLine:
             splitMetaLine = metaLine.split('=')
             currMetaImage = splitMetaLine[0].strip()

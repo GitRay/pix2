@@ -436,7 +436,17 @@ class Pic:
     #fileName = pathAndName[nameBegin + 1:]
 
     with metaFile:
+      inDescription = False
       for metaLine in metaFile:
+        if meta_separator == '=':
+          if metaLine.find('<album description>') == 0:
+            inDescription = True
+            continue
+          elif metaLine.find('</album description>') == 0:
+            inDescription = False
+            continue
+          if inDescription:
+            continue
         if meta_separator in metaLine:
         #if string.find(metaLine, meta_separator) != -1:
           splitMetaLine = metaLine.split(meta_separator)
