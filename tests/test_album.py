@@ -178,9 +178,10 @@ class TestAlbumMetaOrder(unittest.TestCase):
                 'album=' + os.path.basename(album_dir)
             )
             self.assertTrue(status.startswith('200'), status)
-            self.assertIn(b'album text', album_page)
-            self.assertIn(b'mmm.jpg = swallowed comment', album_page)
-            self.assertIn(b'aaa.jpg = also swallowed', album_page)
+            description_html = self._album_description_html(album_page)
+            self.assertIn(b'album text', description_html)
+            self.assertIn(b'mmm.jpg = swallowed comment', description_html)
+            self.assertIn(b'aaa.jpg = also swallowed', description_html)
             comment_start = album_page.index(b'id="comment"')
             comment_end = album_page.index(b'id="album_desc"')
             self.assertNotIn(b'swallowed', album_page[comment_start:comment_end])
@@ -234,8 +235,9 @@ class TestAlbumMetaOrder(unittest.TestCase):
 
             status, album_page = self._wsgi_request('album=' + album_name)
             self.assertTrue(status.startswith('200'), status)
-            self.assertIn(b'description after the picture lines', album_page)
-            self.assertIn(b'aaa.jpg = this line stays description text', album_page)
+            description_html = self._album_description_html(album_page)
+            self.assertIn(b'description after the picture lines', description_html)
+            self.assertIn(b'aaa.jpg = this line stays description text', description_html)
 
             status, picture_page = self._wsgi_request(
                 'album=%s&pic=zzz.jpg' % album_name
@@ -353,6 +355,11 @@ class TestAlbumMetaOrder(unittest.TestCase):
         end = page.index(b'</title>')
         return page[start:end]
 
+    def _album_description_html(self, page):
+        start = page.index(b'id="album_desc"')
+        end = page.index(b'</div>', start)
+        return page[start:end]
+
     def test_album_title_omits_the_picture_name_until_a_picture_is_selected(self):
         # An album request builds Pic(''), whose path is the working directory.
         # The title should follow the breadcrumb and name a picture only when
@@ -377,6 +384,12 @@ class TestAlbumMetaOrder(unittest.TestCase):
         self.assertTrue(status.startswith('200'), status)
         self.assertEqual(self._page_title(unrecognized_page), b'pix  &raquo; girls')
         self.assertNotIn(b'DSC01202', self._page_title(unrecognized_page))
+
+        import Setup
+        root_name = os.path.basename(os.path.normpath(Setup.albumLoc)).encode('ascii')
+        status, root_page = self._wsgi_request('')
+        self.assertTrue(status.startswith('200'), status)
+        self.assertEqual(self._page_title(root_page), b'pix  &raquo; ' + root_name)
 
 
 if __name__ == '__main__':

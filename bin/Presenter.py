@@ -33,7 +33,10 @@ class Presenter:
     writer = start_response('200 OK',[('Content-type','text/html; charset=utf-8')])
     self.writer = writer
     self.start_response = start_response
-    currDir = os.path.join(Setup.albumLoc,subAlbum)
+    if subAlbum == '':
+      currDir = Setup.albumLoc
+    else:
+      currDir = os.path.join(Setup.albumLoc,subAlbum)
     album = Album(currDir,start_response)
     if (control == ''):
       if (picName != ''):
@@ -92,8 +95,9 @@ class Presenter:
 
   def formatTitle(self, album, pic):
 
+    albumName = album.getName().decode()
     albumSep = ' %s ' % (Setup.seperator)
-    if (album.getName() == ''):
+    if albumName == '':
       albumSep = ''
 
     picSep = ' %s ' % (Setup.seperator)
@@ -102,7 +106,7 @@ class Presenter:
       picSep = ''
       picName = ''
 
-    return "%s%s%s%s" % (albumSep, album.getName().decode(), picSep, picName)
+    return "%s%s%s%s" % (albumSep, albumName, picSep, picName)
 
 
   def formatAlbums(self, album):

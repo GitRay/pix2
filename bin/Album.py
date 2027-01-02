@@ -123,7 +123,8 @@ class Album:
 
 
   def getName(self):
-    [head,tail] = os.path.split(self.albumDir)
+    # A trailing separator makes split() return an empty name.
+    [head,tail] = os.path.split(self.albumDir.rstrip('/\\'))
     return escape(tail,True).encode('ascii','xmlcharrefreplace')
 
 
