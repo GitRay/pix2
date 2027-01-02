@@ -1,5 +1,6 @@
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -328,6 +329,64 @@ class TestCompatMethods(unittest.TestCase):
             'Stella, on back - Q.A.C. Speech Day - June 14, 1975 L. to R. Two male teachers, Mrs. Elhhetih, Mrs. Lacey, Mde De Nehludoff, Y.T., Mrs. Bisade, Mrs. Abdullehi - principal - and Mrs. Abbe Kyari - wife of the then Governor of Keduna State.tif'
         ))
         self._assert_thumbnail_has_contrast(pic_path)
+
+    def _run_cgi(self, query, method='GET', body=b'', content_type=''):
+        cgi_path = os.path.abspath(os.path.join(os.pardir, 'bin', 'index.cgi'))
+        environ = os.environ.copy()
+        environ.update({
+            'GATEWAY_INTERFACE': 'CGI/1.1',
+            'REQUEST_METHOD': method,
+            'QUERY_STRING': query,
+            'PATH_INFO': '/index.cgi',
+            'SCRIPT_NAME': '/index.cgi',
+            'SERVER_NAME': 'localhost',
+            'SERVER_PORT': '80',
+            'SERVER_PROTOCOL': 'HTTP/1.0',
+            'CONTENT_LENGTH': str(len(body)),
+            'CONTENT_TYPE': content_type,
+        })
+        completed = subprocess.run(
+            [sys.executable, cgi_path],
+            input=body,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=environ,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr.decode('utf-8', 'replace'))
+        header, separator, response_body = completed.stdout.partition(b'\r\n\r\n')
+        self.assertEqual(separator, b'\r\n\r\n')
+        status_line = header.split(b'\r\n', 1)[0]
+        self.assertTrue(status_line.startswith(b'Status: '), status_line)
+        return status_line, header, response_body
+
+    def test_cgi_album_page_and_thumbnail(self):
+        status, headers, body = self._run_cgi('album=girls')
+        self.assertTrue(status.startswith(b'Status: 200'), status)
+        self.assertIn(b'text/html', headers.lower())
+        self.assertIn(b'girls', body)
+
+        status, headers, body = self._run_cgi(
+            'pict_creator=thumb&pict_path=girls/IMG_20130512_103812.jpg'
+        )
+        self.assertTrue(status.startswith(b'Status: 200'), status)
+        self.assertIn(b'image/jpeg', headers.lower())
+        self.assertTrue(body.startswith(b'\xff\xd8'))
+        self.assertIn(b'JFIF', body[:128 * 1024])
+
+    def test_cgi_post_and_rejected_album_path(self):
+        status, headers, body = self._run_cgi(
+            '',
+            method='POST',
+            body=b'album=boys',
+            content_type='application/x-www-form-urlencoded',
+        )
+        self.assertTrue(status.startswith(b'Status: 200'), status)
+        self.assertIn(b'boys', body)
+
+        status, headers, body = self._run_cgi('album=../bin')
+        self.assertTrue(status.startswith(b'Status: 404'), status)
+        self.assertEqual(body, b'Not Found')
 
 
 if __name__ == '__main__':
