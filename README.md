@@ -41,7 +41,7 @@ pix2 doesn't try to do what other programs do well. In true unix style pix2 does
   - It's not necessary to have every file in there.  In vim do: ':r!ls' to get a complete listing of the files in this directory.  then just slap a '= comment' on each line you want to provide a comment.
   - The comment for a picture can only be on 1 line!
   - To add a description for the current album create 2 lines at the top, literally '&lt;album description&gt;' and '&lt;/album description&gt;'. Between these lines put the description.
-  - To control the thumbnail order, add a '=' after the file name wether or not the picture has a comment associated with it and put them in the order you want in the .meta file. Pictures with no '=' and pictures not in the .meta file will be put at the end of the thumbnails in reverse alphabetical order (because autonumbered photos will then display most recent first).
+  - To control the thumbnail order, add a '=' after the file name wether or not the picture has a comment associated with it and put them in the order you want in the .meta file. Pictures with no '=' and pictures not in the .meta file will be put at the end of the thumbnails in alphabetical order.
   - here is a sample .meta file (in between the snip tags!) In the example below demian_and_leo.jpg would go first, then 
     dawn_demian_bobbi.jpg and lastly mom.jpg. mom.jpg would go last since it has no '=' and is therefore an illegal (and ignored) line.  
 &lt;snip&gt;  

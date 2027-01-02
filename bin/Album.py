@@ -100,6 +100,7 @@ class Album:
                 copyOfPics.remove( currPic)
 
     # we got the ordered ones, now get the rest
+    copyOfPics.sort()
     displayPics.extend(copyOfPics)
     
     # rifle through pics and eliminate any that don't exist
@@ -107,7 +108,6 @@ class Album:
     for this_pic in displayPics:
       if this_pic.isPic:
         pics_to_return.append(this_pic)
-    pics_to_return.sort()
     
     return pics_to_return
 
