@@ -1,1 +1,1 @@
-@C:\Python27\python.exe bin\index.cgi
+@python "%~dp0index.cgi"

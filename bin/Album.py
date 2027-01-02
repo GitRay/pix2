@@ -1,16 +1,5 @@
-from __future__ import print_function
-# Python 2 has no "FileNotFoundError"
-try:
-  FileNotFoundError
-except:
-  class FileNotFoundError(IOError):
-    pass
-  
-import sys, os, string, cgi
-try:
-  from html import escape
-except ImportError:
-  from cgi import escape
+import sys, os, string
+from html import escape
 
 from Pic import Pic
 import Setup
@@ -37,13 +26,13 @@ class Album:
       if os.path.isdir(pathAndEntry):
         self.albums.append(Album(pathAndEntry, start_response, recurse=recurse))
       elif os.path.isfile(pathAndEntry):
-        # for performance, try to load pickled version
+        # for performance, try to load the saved image metadata
         try:
-          self.pics.append(Pic.loadPickledVersion(start_response,pathAndEntry))
-        except (IOError, EOFError, FileNotFoundError, ValueError):
+          self.pics.append(Pic.loadInfoCache(start_response,pathAndEntry))
+        except (IOError, EOFError, FileNotFoundError, ValueError, KeyError, TypeError):
           # load from scratch
           try:
-            #remove faulty pickled version
+            # a missing or invalid cache file is replaced by reading the picture
             self.pics.append(Pic(start_response,pathAndEntry))
           except: 
             print('file in picture folder is not a picture: %s\n  reason: %s' % (pathAndEntry,sys.exc_info()[0]), file=sys.stderr)
@@ -92,27 +81,36 @@ class Album:
   def getPics(self):
     process_meta = True
     try:
-      metaFile = open('%s%s.meta' % (self.albumDir, os.sep))
+      metaFile = open('%s%s.meta' % (self.albumDir, os.sep), encoding='utf-8')
     except IOError:
       process_meta = False
 
     displayPics = []
     copyOfPics = self.pics[:]
     if process_meta:
-      displayPics = []
-      for metaLine in metaFile:
-        if not '=' in metaLine:
-        #if string.find(metaLine, '=') != -1:
-          #splitMetaLine = string.split(metaLine, '=')
-          splitMetaLine = metaLine.split('=')
-          #currMetaImage = string.strip(splitMetaLine[0])
-          currMetaImage = splitMetaLine[0].strip()
-          for currPic in copyOfPics:
-            if (currMetaImage == currPic.getFileName()):
-              displayPics.append(currPic)
-              copyOfPics.remove( currPic)
+      with metaFile:
+        displayPics = []
+        inDescription = False
+        for metaLine in metaFile:
+          if metaLine.find('<album description>') == 0:
+            inDescription = True
+            continue
+          elif metaLine.find('</album description>') == 0:
+            inDescription = False
+            continue
+          if inDescription:
+            continue
+          if '=' in metaLine:
+            splitMetaLine = metaLine.split('=')
+            currMetaImage = splitMetaLine[0].strip()
+            for currPic in copyOfPics:
+              if (currMetaImage == currPic.getFileName()):
+                displayPics.append(currPic)
+                copyOfPics.remove( currPic)
+                break
 
     # we got the ordered ones, now get the rest
+    copyOfPics.sort()
     displayPics.extend(copyOfPics)
     
     # rifle through pics and eliminate any that don't exist
@@ -120,13 +118,13 @@ class Album:
     for this_pic in displayPics:
       if this_pic.isPic:
         pics_to_return.append(this_pic)
-    pics_to_return.sort()
     
     return pics_to_return
 
 
   def getName(self):
-    [head,tail] = os.path.split(self.albumDir)
+    # A trailing separator makes split() return an empty name.
+    [head,tail] = os.path.split(self.albumDir.rstrip('/\\'))
     return escape(tail,True).encode('ascii','xmlcharrefreplace')
 
 
@@ -162,21 +160,22 @@ class Album:
   def getDescription(self):
     # TODO: support yappa-style info.txt and caption.txt files
     try:
-      metaFile = open('%s%s.meta' % (self.albumDir, os.sep))
+      metaFile = open('%s%s.meta' % (self.albumDir, os.sep), encoding='utf-8')
     except:
       return ''
 
     description = [] 
     startReading = 0
-    for metaLine in metaFile:
-      #if string.find(metaLine, '<album description>') == 0:
-      if metaLine.find('<album description>') == 0:
-        startReading = 1
-      #elif string.find(metaLine, '</album description>') == 0:
-      elif metaLine.find('</album description>') == 0:
-        startReading = 0 
+    with metaFile:
+      for metaLine in metaFile:
+        #if string.find(metaLine, '<album description>') == 0:
+        if metaLine.find('<album description>') == 0:
+          startReading = 1
+        #elif string.find(metaLine, '</album description>') == 0:
+        elif metaLine.find('</album description>') == 0:
+          startReading = 0 
 
-      if startReading:
-        description.append(metaLine)
+        if startReading:
+          description.append(metaLine)
     #return string.join(description[1:])
     return ''.join(description[1:])

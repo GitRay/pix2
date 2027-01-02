@@ -1,5 +1,4 @@
-#!/usr/local/bin/python
-#!/usr/bin/python        # on mac
+#!/usr/bin/env python3
 
 ## Copyright (C) 2013-2015 Ray Cathcart (Pix2)
 ## Copyright (C) 2005, 2006 Karl Chen (QuickyPix)
@@ -26,29 +25,27 @@
 import os
 import sys
 from Application import Application
-# Python 3 has a different wsgiref module than Python 2
-try:
-  from wsgiref import guess_scheme
-except:
-  from wsgiref.util import guess_scheme
+from wsgiref.util import guess_scheme
 
-def start_response(self, status, headers,exc_info=None):
+def start_response(status, headers, exc_info=None):
     """'start_response()' callable as specified by PEP 333"""
-    assert type(status) is StringType,"Status must be a string"
-    assert len(status)>=4,"Status must be at least 4 characters"
-    assert int(status[:3]),"Status message must begin w/3-digit code"
-    assert status[3]==" ", "Status message must have a space after code"
-    
-    print("Status: {}".format(status))
-    for x in headers:
-      print("{}: {}".format(x[0],x[1]))
-      
-    return sys.stdout.write
+    assert isinstance(status, str), "Status must be a string"
+    assert len(status) >= 4, "Status must be at least 4 characters"
+    assert int(status[:3]), "Status message must begin w/3-digit code"
+    assert status[3] == " ", "Status message must have a space after code"
+
+    stdout = sys.stdout.buffer
+    stdout.write("Status: {}\r\n".format(status).encode('ascii'))
+    for header_name, header_value in headers:
+      stdout.write("{}: {}\r\n".format(header_name, header_value).encode('latin-1'))
+    stdout.write(b"\r\n")
+    stdout.flush()
+
+    return stdout.write
 
   
 if __name__=='__main__': 
 
-  sys.stderr == sys.stdout
   # This application is designed to be run from a wsgi server, so this cgi script
   # will just re-use the Application object.
   
@@ -56,12 +53,19 @@ if __name__=='__main__':
   environ = dict(os.environ.items())
   environ["wsgi.version"] = (1,0)
   environ["wsgi.scheme"] = guess_scheme(environ)
-  environ["wsgi.input"] = sys.stdin
+  environ["wsgi.input"] = sys.stdin.buffer
   environ['wsgi.errors'] = sys.stderr
   environ['wsgi.multithread'] = True
   environ['wsgi.multiprocess'] = True
   environ['wsgi.run_once'] = True
+  environ['wsgi.url_scheme'] = environ["wsgi.scheme"]
   
   app = Application()
-  app(environ, start_response)
-  
+  result = app(environ, start_response)
+  stdout = sys.stdout.buffer
+  for chunk in result:
+    if chunk:
+      stdout.write(chunk)
+  stdout.flush()
+  if hasattr(result, 'close'):
+    result.close()

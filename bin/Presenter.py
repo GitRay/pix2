@@ -20,20 +20,23 @@
 ## Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
 ## USA.
 
-from __future__ import print_function
 import os
-import urllib
+from html import escape
 from Album import Album
 from Pic   import Pic
 import Setup
 
 class Presenter: 
   def __init__(self, subAlbum, picName, control, start_response):
-    templateLines = open(Setup.pathToTemplate)
+    with open(Setup.pathToTemplate, encoding='utf-8') as templateFile:
+      templateLines = templateFile.readlines()
     writer = start_response('200 OK',[('Content-type','text/html; charset=utf-8')])
     self.writer = writer
     self.start_response = start_response
-    currDir = os.path.join(Setup.albumLoc,subAlbum)
+    if subAlbum == '':
+      currDir = Setup.albumLoc
+    else:
+      currDir = os.path.join(Setup.albumLoc,subAlbum)
     album = Album(currDir,start_response)
     if (control == ''):
       if (picName != ''):
@@ -92,15 +95,18 @@ class Presenter:
 
   def formatTitle(self, album, pic):
 
+    albumName = album.getName().decode()
     albumSep = ' %s ' % (Setup.seperator)
-    if (album.getName() == ''):
+    if albumName == '':
       albumSep = ''
 
     picSep = ' %s ' % (Setup.seperator)
-    if (pic.getName() == ''):
+    picName = pic
+    if not pic.isPic:
       picSep = ''
+      picName = ''
 
-    return "%s%s%s%s" % (albumSep, album.getName().decode(), picSep, pic)
+    return "%s%s%s%s" % (albumSep, albumName, picSep, picName)
 
 
   def formatAlbums(self, album):
@@ -155,7 +161,8 @@ class Presenter:
   def formatMeta(self, album):
     try:
       metaFileName = '%s%s%s.meta' % (Setup.albumLoc, album.getLinkPathRaw(), os.sep)
-      metaFile = open(metaFileName)
+      with open(metaFileName, encoding='utf-8'):
+        pass
     except:
       return ''
     return '<a target="_new" href="%s%s%s.meta">m</a> %s ' % (Setup.albumLoc, album.getLinkPath(), os.sep, Setup.seperator) 
@@ -178,13 +185,13 @@ class Presenter:
 
 
   def formatContent(self, line, album, currDir,  pic):
-    albumDescription = album.getDescription().strip()
+    albumDescription = escape(album.getDescription().strip(), True)
 
     # TODO: this can be done better
-    if pic.getOriginal() != '':
+    if pic.isPic:
       line = line.replace('@album-description@', '')
       line = line.replace('@web-pic@',           self.formatWebPic(pic))
-      line = line.replace('@comment@',           pic.getComment())
+      line = line.replace('@comment@',           escape(pic.getComment(), True))
 
     elif albumDescription != '': 
       line = line.replace('@album-description@', albumDescription)
@@ -200,7 +207,7 @@ class Presenter:
 
       line = line.replace('@album-description@', '')
       line = line.replace('@web-pic@', self.formatWebPic(pic))
-      line = line.replace('@comment@', pic.getComment())
+      line = line.replace('@comment@', escape(pic.getComment(), True))
 
     return line
 

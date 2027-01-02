@@ -1,24 +1,8 @@
-#!/usr/bin/python
-from __future__ import print_function
+#!/usr/bin/env python3
 
-import sys, os, string, subprocess, shutil, cgi, posixpath, errno, copy, wsgiref.util, posixpath, warnings, hashlib, imghdr
-# python3 has different urllib paths
-try:
-    from urllib import quote_plus, quote, urlencode
-except:
-    from urllib.parse import quote_plus, quote, urlencode
-
-# Python 3 does not have a separate "cPickle"
-try:
-    import cPickle as pickle
-except ImportError:
-    import pickle
-
-# cgi.escape triggers a depricated warning in Python 3.2
-try:
-  from html import escape
-except ImportError:
-  from cgi import escape
+import sys, os, subprocess, shutil, posixpath, errno, copy, wsgiref.util, posixpath, warnings, hashlib, json, stat
+from urllib.parse import quote_plus, quote, urlencode
+from html import escape
 
 import Setup
 
@@ -28,6 +12,159 @@ if (Setup.USE_PIL):
   except ImportError:
     print("You specify PIL in Setup.py, but you do not have PIL installed.\nGet PIL at http://www.pythonware.com/products/pil",file=sys.stderr)
     Setup.USE_PIL = False
+
+
+# image_formats stores filename extensions. Pillow and ImageMagick report
+# format names, and a few of those names differ from the usual extensions.
+_FORMAT_EXTENSION_ALIASES = {
+  'JPEG': ('JPG', 'JPEG', 'JPE', 'JFIF'),
+  'JPG': ('JPG', 'JPEG', 'JPE', 'JFIF'),
+  'TIFF': ('TIF', 'TIFF'),
+  'TIF': ('TIF', 'TIFF'),
+  'PICT': ('PICT', 'PCT'),
+  'PCT': ('PICT', 'PCT'),
+}
+
+
+def _names_for_format(image_format):
+  fmt = image_format.upper()
+  names = set(_FORMAT_EXTENSION_ALIASES.get(fmt, (fmt,)))
+  names.add(fmt)
+  if Setup.USE_PIL and hasattr(Image, 'registered_extensions'):
+    Image.init()
+    for extension, registered_format in Image.registered_extensions().items():
+      if registered_format.upper() == fmt:
+        names.add(extension.upper().lstrip('.'))
+  return names
+
+
+def _allowed_name_for_format(image_format):
+  # Return the image_formats entry that accepts this detected format, or None.
+  if not image_format:
+    return None
+  names = _names_for_format(image_format)
+  matches = []
+  for allowed in Setup.image_formats:
+    if allowed.upper() in names:
+      matches.append(allowed.upper())
+  if not matches:
+    return None
+  # Later code sends PSD files to ImageMagick, so keep that name when it matches.
+  if 'PSD' in matches:
+    return 'PSD'
+  return matches[0]
+
+
+def _identify_format_with_pil(pic_path):
+  # Image.open() reads the header only. Pixel data stays unloaded, so a large
+  # non-image file is rejected without decoding it.
+  if not Setup.USE_PIL:
+    return None
+  image_file = None
+  image = None
+  old_stderr = sys.stderr
+  try:
+    image_file = open(pic_path, 'rb')
+    with open(os.devnull, 'w') as devnull:
+      sys.stderr = devnull
+      try:
+        image = Image.open(image_file)
+        return image.format
+      finally:
+        sys.stderr = old_stderr
+  except Exception:
+    return None
+  finally:
+    if image is not None:
+      image.close()
+    if image_file is not None:
+      image_file.close()
+
+
+def _identify_format_with_im(pic_path):
+  # -ping reads metadata only. [0] keeps ImageMagick on the first frame if the
+  # file turns out to be a video, instead of unpacking the whole sequence.
+  identify_path = getattr(Setup, 'pathToIdentify', '')
+  if not identify_path or not os.path.isfile(identify_path):
+    return None
+  try:
+    with open(os.devnull, 'w') as dev_null:
+      text = subprocess.check_output(
+        [identify_path, '-ping', '-format', '%m', pic_path + '[0]'],
+        stderr=dev_null,
+      )
+  except (subprocess.CalledProcessError, OSError):
+    return None
+  image_format = text.decode().strip()
+  if image_format == '':
+    return None
+  return image_format.split()[0]
+
+
+def identify_image_format(pic_path):
+  # Used only for files with no extension. Prefer Pillow, and ask ImageMagick
+  # only when Pillow cannot recognize the file.
+  image_format = _identify_format_with_pil(pic_path)
+  if image_format:
+    return image_format
+  return _identify_format_with_im(pic_path)
+
+
+def _resample_filter():
+  if hasattr(Image, 'Resampling'):
+    return Image.Resampling.LANCZOS
+  if hasattr(Image, 'LANCZOS'):
+    return Image.LANCZOS
+  return Image.ANTIALIAS
+
+
+def _transpose_method(name):
+  if hasattr(Image, 'Transpose'):
+    return getattr(Image.Transpose, name)
+  return getattr(Image, name)
+
+
+def _scale_to_8bit(image):
+  # Pillow clips values above 255 when converting to L or RGB, which washes
+  # out 16-bit images. ImageMagick maps the full 16-bit range 0..65535 onto
+  # 0..255 and leaves the stored exposure unchanged. Use that same fixed scale
+  # so the Pillow path and the ImageMagick fallback keep the same brightness.
+  if image.mode in ('I;16', 'I;16B', 'I;16L', 'I;16N', 'I'):
+    image_i = image.convert('I')
+    max_val = image_i.getextrema()[1]
+    if image.mode == 'I' and max_val <= 255:
+      return image_i.convert('L')
+    if max_val > 65535:
+      # Rare 32-bit samples: scale from the brightest value so they stay visible.
+      scale = 255.0 / float(max_val)
+    else:
+      scale = 255.0 / 65535.0
+    return image_i.point(lambda value: value * scale).convert('L')
+  return image
+
+
+def _exif_orientation(image):
+  # Pillow 10 deprecated the private _getexif() method; Pillow 13 removed it.
+  # Orientation lives in IFD0, so the public getexif() mapping is enough.
+  try:
+    warnings.simplefilter("ignore")
+    if hasattr(image, 'getexif'):
+      exif_data = image.getexif()
+    elif hasattr(image, '_getexif'):
+      exif_data = image._getexif()
+    else:
+      exif_data = None
+    warnings.resetwarnings()
+  except (AttributeError, IOError, ZeroDivisionError, ValueError, IndexError):
+    return 1
+  if not exif_data:
+    return 1
+  try:
+    # I got the number for the EXIF "Orientation" field (274) from PIL.ExifTags.TAGS
+    return exif_data.get(274, 1)
+  except AttributeError:
+    return 1
+
 
 class Pic:
 
@@ -59,29 +196,29 @@ class Pic:
       if self.isPic:
         # update the thumbnail paths
         self.updateResizedImages()
-        # save the pickled version to disk so we don't have to open the file again
-        self.savePickledVersion()
+        # save the image metadata so we don't have to open the file again
+        self.saveInfoCache()
     else:
       self.isPic = False
   
   @staticmethod
-  def getPicklePath(pic_path):
+  def getInfoCachePath(pic_path):
     pic_relpic = os.path.relpath(pic_path, Setup.albumLoc)
     pic_cache = os.path.join(Setup.pathToPicCache, pic_relpic)
     [head, tail] = os.path.split(pic_cache)
-    pickle_suffix = '_' + str(os.path.getmtime(pic_path)) + "_" + str(os.path.getsize(pic_path))
-    pickle_path = os.path.join( \
+    cache_suffix = '_' + str(os.path.getmtime(pic_path)) + "_" + str(os.path.getsize(pic_path))
+    cache_path = os.path.join( \
       head, \
-      '.pickle_' + tail + pickle_suffix \
+      '.json_' + tail + cache_suffix \
     )
-    if len(pickle_path) > Setup.f_namemax:
-      pickle_path = os.path.join( head, '.pickle_{}_{}'.format(Pic.getShortenedName(tail),pickle_suffix))
-    return os.path.normpath(pickle_path)
+    if len(cache_path) > Setup.f_namemax:
+      cache_path = os.path.join( head, '.json_{}_{}'.format(Pic.getShortenedName(tail),cache_suffix))
+    return os.path.normpath(cache_path)
 
   
   @staticmethod
   def getShortenedName(orig_name):
-    # sometimes the pickled or resized names are too big for the filesystem
+    # sometimes the cached or resized names are too big for the filesystem
     # We'll try to make a unique name by using two different hashes tacked together
     # Stitch together SHA1 and MD5, since those are short-ish hashes gauranteed
     # to be available in hashlib
@@ -91,31 +228,57 @@ class Pic:
     return sha_text + '_' + md5_text
     
     
-  def savePickledVersion(self):
-    pickle_path = self.getPicklePath(self.picPath)
-    [head, tail] = os.path.split(pickle_path)
+  def saveInfoCache(self):
+    # Thumbnail existence is left out on purpose. The cache file can appear,
+    # disappear, or be left empty after this record is written.
+    cache_path = self.getInfoCachePath(self.picPath)
+    [head, tail] = os.path.split(cache_path)
     try:
       os.makedirs(head)
     except OSError as exception:
       if exception.errno != errno.EEXIST:
         raise
-    with open(pickle_path, 'wb') as f:
-      # cannot pickle the start_response object, temporarily delete it
-      start_response = self.start_response
-      del(self.start_response)
-      pickle.dump( self, f )
-      # restore start_response object
-      self.start_response = start_response
+    record = {
+      'picDim': [int(self.picDim[0]), int(self.picDim[1])],
+      'picFormat': self.picFormat,
+      'picOrientation': int(self.picOrientation),
+    }
+    with open(cache_path, 'w', encoding='utf-8') as cache_file:
+      json.dump(record, cache_file)
 
 
   @staticmethod
-  def loadPickledVersion(start_response, pic_path):
-    pickle_path = Pic.getPicklePath(pic_path)
-    with open(pickle_path,"rb") as f:
-      new_obj = pickle.load( f )
-    # restore start_response (needed to delete to pickle)
-    new_obj.start_response = start_response
-    return new_obj
+  def loadInfoCache(start_response, pic_path):
+    cache_path = Pic.getInfoCachePath(pic_path)
+    with open(cache_path, encoding='utf-8') as cache_file:
+      record = json.load(cache_file)
+    pic_dim = record['picDim']
+    pic_format = record['picFormat']
+    pic_orientation = record['picOrientation']
+    if (
+      not isinstance(pic_dim, list)
+      or len(pic_dim) != 2
+      or isinstance(pic_dim[0], bool)
+      or isinstance(pic_dim[1], bool)
+      or not isinstance(pic_dim[0], int)
+      or not isinstance(pic_dim[1], int)
+      or pic_dim[0] <= 0
+      or pic_dim[1] <= 0
+      or not isinstance(pic_format, str)
+      or pic_format == ''
+      or isinstance(pic_orientation, bool)
+      or not isinstance(pic_orientation, int)
+    ):
+      raise ValueError('invalid picture cache')
+    loaded = Pic(start_response, '')
+    loaded.picPath = os.path.normpath(os.path.abspath(pic_path))
+    loaded.picDim = [pic_dim[0], pic_dim[1]]
+    loaded.picFormat = pic_format
+    loaded.picOrientation = pic_orientation
+    loaded.isPic = True
+    # Recompute thumbnail paths and whether each cache file is present.
+    loaded.updateResizedImages()
+    return loaded
 
 
   def getResizedLink(self,this_name):
@@ -179,18 +342,7 @@ class Pic:
       [self.picDim[0], self.picDim[1]] = this_image.size
       self.picFormat = this_image.format
       # get the rotation
-      try:
-        warnings.simplefilter("ignore")
-        this_exif = this_image._getexif()
-        warnings.resetwarnings()
-      except (AttributeError,IOError,ZeroDivisionError,ValueError, IndexError):
-        # this file has no EXIF data (might be a TIFF) or data could be missing or corrupt
-        this_exif = {}
-      if this_exif:
-        # I got the number for the EXIF "Orientation" field (274) from PIL.ExifTags.TAGS
-        self.picOrientation = this_exif.get(274,1)
-      else:
-        self.picOrientation = 1
+      self.picOrientation = _exif_orientation(this_image)
   
 
   def getPicDimsWithIM(self):
@@ -220,8 +372,11 @@ class Pic:
       # file has no extension - see if we can still figure it out
       # Needed to do this because many of my old pictures came from Mac, which
       # formerly did not make much use of extensions.
-      this_type = imghdr.what(self.picPath)
-      if not this_type is None:
+      this_type = identify_image_format(self.picPath)
+      allowed_name = _allowed_name_for_format(this_type)
+      if allowed_name is not None:
+        tail = allowed_name
+      elif this_type:
         tail = this_type.upper()
       print('Missing extension, guess: {} in {}'.format(tail, self.picPath), file=sys.stderr)
     if not tail in Setup.image_formats:
@@ -262,37 +417,37 @@ class Pic:
       return ''
 
     pathAndName = self.getOriginal()
-    #nameBegin = string.rfind(pathAndName, os.sep)
-    #dir = pathAndName[:nameBegin]
     [dir, fileName] = os.path.split(pathAndName)
 
     try:
       # This is the pix-style meta file
-      metaFile = open('%s%s.meta' % (dir, os.sep))
+      metaFile = open('%s%s.meta' % (dir, os.sep), encoding='utf-8')
       meta_separator = '='
     except:
       try:
         # This is the yappa-style meta file 
-        metaFile = open(os.path.join(dir,'captions.txt'))
+        metaFile = open(os.path.join(dir,'captions.txt'), encoding='utf-8')
         meta_separator = '|'
       except:
         return ''
 
-    #fileName = pathAndName[nameBegin + 1:]
-
-    for metaLine in metaFile:
-      if meta_separator in metaLine:
-      #if string.find(metaLine, meta_separator) != -1:
-        splitMetaLine = metaLine.split(meta_separator)
-        #splitMetaLine = string.split(metaLine, meta_separator)
-        imageName = splitMetaLine[0].strip()
-        #imageName = string.strip(splitMetaLine[0])
-        if (imageName == fileName):
-          metaFile.close()
-          return splitMetaLine[1].strip()
-          #return string.strip(splitMetaLine[1])
-    metaFile.close()
-    return ''
+    with metaFile:
+      inDescription = False
+      for metaLine in metaFile:
+        if meta_separator == '=':
+          if metaLine.find('<album description>') == 0:
+            inDescription = True
+            continue
+          elif metaLine.find('</album description>') == 0:
+            inDescription = False
+            continue
+          if inDescription:
+            continue
+        if meta_separator in metaLine:
+          imageName, comment = metaLine.split(meta_separator, 1)
+          if imageName.strip() == fileName:
+            return comment.strip()
+      return ''
 
   def resizeCalcs(self, max_width, max_height, orig_width, orig_height):
      # Calculate the dimensions.
@@ -328,10 +483,12 @@ class Pic:
           '{}.{}.jpg'.format(path_pre,self.getShortenedName(head)) \
         ))
 
-      # We have the filename, now update the status flag if it exists
-      if os.path.isfile(this_image['path']):
-        this_image['exists'] = True
-      else:
+      # One stat checks that the cache path is a non-empty regular file.
+      # A missing file, or a zero-byte file from a failed write, is generated again.
+      try:
+        cache_stat = os.stat(this_image['path'])
+        this_image['exists'] = stat.S_ISREG(cache_stat.st_mode) and cache_stat.st_size > 0
+      except OSError:
         this_image['exists'] = False
         
         
@@ -347,24 +504,25 @@ class Pic:
             sys.stderr = old_stderr
             raise
         sys.stderr = old_stderr
+        originalImage = _scale_to_8bit(originalImage)
         if self.picOrientation == 3:
           # Rotation 180
           originalImage.draft("RGB",tuple(self.picDim))
-          newImage = originalImage.transpose(Image.ROTATE_180)
+          newImage = originalImage.transpose(_transpose_method('ROTATE_180'))
         elif self.picOrientation == 6:
           # Rotation 270
           originalImage.draft("RGB",tuple(self.picDim[::-1]))
-          newImage = originalImage.transpose(Image.ROTATE_270)
+          newImage = originalImage.transpose(_transpose_method('ROTATE_270'))
         elif self.picOrientation == 8:
           # Rotation 90
           originalImage.draft("RGB",tuple(self.picDim[::-1]))
-          newImage = originalImage.transpose(Image.ROTATE_90)
+          newImage = originalImage.transpose(_transpose_method('ROTATE_90'))
         else:
           # Leave it alone
           originalImage.draft("RGB",tuple(self.picDim))
           newImage = originalImage
         
-        newImage = newImage.resize((this_image['width'], this_image['height']),Image.ANTIALIAS)
+        newImage = newImage.resize((this_image['width'], this_image['height']), _resample_filter())
         newImage = newImage.convert("RGB")
         newImage.save(this_image['path'])
 
@@ -372,20 +530,54 @@ class Pic:
     # add "[0]" to picture path so that imagemagick only looks at the first frame of the file,
     # just in case it is a big video
     this_path = self.picPath + '[0]'
-    arguments = ['-resize','%sx%s' \
-      % (this_image['width'],this_image['height']), this_image['path'] \
-    ]
+    # ImageMagick reads options before the output file, and -rotate turns
+    # clockwise. Pillow's ROTATE_270 and ROTATE_90 turn the other way, so the
+    # ImageMagick angles are the clockwise equivalents of those Pillow turns.
+    arguments = [Setup.pathToConvert, this_path]
     if self.picOrientation == 3:
       # Rotation 180
-      arguments = arguments + ['-rotate','180']
+      arguments.extend(['-rotate', '180'])
     elif self.picOrientation == 6:
-      # Rotation 270
-      arguments = arguments + ['-rotate','270']
+      # Orientation 6 needs a 90 degree clockwise turn.
+      arguments.extend(['-rotate', '90'])
     elif self.picOrientation == 8:
-      # Rotation 90
-      arguments = arguments + ['-rotate','90']
+      # Orientation 8 needs a 270 degree clockwise turn.
+      arguments.extend(['-rotate', '270'])
+    if self.picOrientation in (3, 6, 8):
+      # convert copies the source orientation onto the output. Clear it so a
+      # viewer does not rotate the already corrected thumbnail again.
+      arguments.extend(['-orient', 'undefined'])
+    arguments.extend([
+      '-resize',
+      '%sx%s' % (this_image['width'], this_image['height']),
+      this_image['path'],
+    ])
+    try:
+      subprocess.check_call(arguments)
+    except (OSError, subprocess.CalledProcessError):
+      self._discardFailedResize(this_image['path'])
+      raise
+    # A zero exit status is not enough if convert left no usable file.
+    try:
+      cache_stat = os.stat(this_image['path'])
+      wrote_image = stat.S_ISREG(cache_stat.st_mode) and cache_stat.st_size > 0
+    except OSError:
+      wrote_image = False
+    if not wrote_image:
+      self._discardFailedResize(this_image['path'])
+      raise IOError('ImageMagick did not write a thumbnail')
 
-    subprocess.call([Setup.pathToConvert, this_path] + arguments)
+  def _discardFailedResize(self, cache_path):
+    # Remove a partial output so the next request does not treat it as finished.
+    try:
+      cache_stat = os.stat(cache_path)
+    except OSError:
+      return
+    if stat.S_ISREG(cache_stat.st_mode):
+      try:
+        os.remove(cache_path)
+      except OSError:
+        pass
 
 
   def spitOutResizedImage(self, resize_type):
@@ -395,10 +587,9 @@ class Pic:
     try:
       os.makedirs(head)
     except OSError as exception:
+      # On Python 3, FileExistsError is an OSError and Windows uses errno.EEXIST
+      # as well. The old WindowsError/183 branch is unnecessary and breaks Unix.
       if exception.errno != errno.EEXIST:
-          raise
-    except WindowsError as exception:
-      if exception.errno != 183: # Cannot create a file when that file already exists
           raise
     [_, tail] = os.path.split(self.picPath)
     [f_name, f_ext] = os.path.splitext(tail)
@@ -494,10 +685,6 @@ class Pic:
   def __repr__(self):
     return "Pic(%r)" % self.picPath
 
-
-  # Python 3 does not support __cmp__ or the cmp function. Need to add __lt__
-  def __cmp__(self,other):
-    return cmp(self.getName(),other.getName())
 
   # Python 3 needs a less than method to support sorting.
   def __lt__(self, other):
