@@ -3,6 +3,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from io import BytesIO
 
 # make sure bin directory is in path
 sys.path.append(os.path.join(os.pardir, 'bin'))
@@ -131,6 +132,73 @@ class TestAlbumMetaOrder(unittest.TestCase):
         finally:
             import Setup
             cache_dir = os.path.join(Setup.pathToPicCache, os.path.basename(album_dir))
+            shutil.rmtree(album_dir)
+            shutil.rmtree(cache_dir, ignore_errors=True)
+
+    def _wsgi_request(self, query):
+        from Application import Application
+        app = Application()
+        captured = {}
+
+        def start_response(status, headers):
+            captured['status'] = status
+
+        environ = {
+            'PATH_INFO': '/',
+            'QUERY_STRING': query,
+            'REQUEST_METHOD': 'GET',
+            'CONTENT_LENGTH': '0',
+            'CONTENT_TYPE': '',
+            'wsgi.input': BytesIO(b''),
+        }
+        result = app(environ, start_response)
+        try:
+            data = b''.join(result)
+        finally:
+            close = getattr(result, 'close', None)
+            if close is not None:
+                close()
+        return captured.get('status', ''), data
+
+    def test_comments_and_descriptions_are_escaped_in_html(self):
+        source = os.path.abspath(os.path.join(
+            os.pardir, 'test_album', 'girls', '3168492054_f3e460f2a5_z_d.jpg'
+        ))
+        album_dir = tempfile.mkdtemp(
+            prefix='pix2_meta_order_',
+            dir=os.path.abspath(os.path.join(os.pardir, 'test_album')),
+        )
+        album_name = os.path.basename(album_dir)
+        try:
+            shutil.copyfile(source, os.path.join(album_dir, 'aaa.jpg'))
+            with open(os.path.join(album_dir, '.meta'), 'w', encoding='utf-8') as meta:
+                meta.write('<album description>\n')
+                meta.write('Tom & Jerry <b>show</b>\n')
+                meta.write('</album description>\n')
+                meta.write('aaa.jpg = 1 < 2 & "quoted"\n')
+
+            status, album_page = self._wsgi_request('album=' + album_name)
+            self.assertTrue(status.startswith('200'), status)
+            self.assertIn(b'Tom &amp; Jerry &lt;b&gt;show&lt;/b&gt;', album_page)
+            self.assertNotIn(b'<b>show</b>', album_page)
+
+            status, picture_page = self._wsgi_request(
+                'album=%s&pic=aaa.jpg' % album_name
+            )
+            self.assertTrue(status.startswith('200'), status)
+            self.assertIn(b'1 &lt; 2 &amp; &quot;quoted&quot;', picture_page)
+            self.assertNotIn(b'1 < 2 & "quoted"', picture_page)
+
+            # An album page with no description shows the first picture comment.
+            with open(os.path.join(album_dir, '.meta'), 'w', encoding='utf-8') as meta:
+                meta.write('aaa.jpg = 1 < 2 & "quoted"\n')
+            status, first_picture_page = self._wsgi_request('album=' + album_name)
+            self.assertTrue(status.startswith('200'), status)
+            self.assertIn(b'1 &lt; 2 &amp; &quot;quoted&quot;', first_picture_page)
+            self.assertNotIn(b'1 < 2 & "quoted"', first_picture_page)
+        finally:
+            import Setup
+            cache_dir = os.path.join(Setup.pathToPicCache, album_name)
             shutil.rmtree(album_dir)
             shutil.rmtree(cache_dir, ignore_errors=True)
 

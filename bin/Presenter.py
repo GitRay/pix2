@@ -21,6 +21,7 @@
 ## USA.
 
 import os
+from html import escape
 from Album import Album
 from Pic   import Pic
 import Setup
@@ -178,13 +179,13 @@ class Presenter:
 
 
   def formatContent(self, line, album, currDir,  pic):
-    albumDescription = album.getDescription().strip()
+    albumDescription = escape(album.getDescription().strip(), True)
 
     # TODO: this can be done better
-    if pic.getOriginal() != '':
+    if pic.isPic:
       line = line.replace('@album-description@', '')
       line = line.replace('@web-pic@',           self.formatWebPic(pic))
-      line = line.replace('@comment@',           pic.getComment())
+      line = line.replace('@comment@',           escape(pic.getComment(), True))
 
     elif albumDescription != '': 
       line = line.replace('@album-description@', albumDescription)
@@ -200,7 +201,7 @@ class Presenter:
 
       line = line.replace('@album-description@', '')
       line = line.replace('@web-pic@', self.formatWebPic(pic))
-      line = line.replace('@comment@', pic.getComment())
+      line = line.replace('@comment@', escape(pic.getComment(), True))
 
     return line
 
