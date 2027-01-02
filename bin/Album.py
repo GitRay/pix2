@@ -98,6 +98,7 @@ class Album:
               if (currMetaImage == currPic.getFileName()):
                 displayPics.append(currPic)
                 copyOfPics.remove( currPic)
+                break
 
     # we got the ordered ones, now get the rest
     copyOfPics.sort()
