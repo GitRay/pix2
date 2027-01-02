@@ -1,5 +1,7 @@
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 # make sure bin directory is in path
@@ -42,6 +44,51 @@ class TestAlbumMetaOrder(unittest.TestCase):
 
         boys = [pic.getFileName() for pic in self._album('boys').getPics()]
         self.assertEqual(boys[2:], ['ray_img882.tif'])
+
+    def test_album_without_meta_lists_pictures_alphabetically(self):
+        album_dir = os.path.abspath(os.path.join(os.pardir, 'test_album', 'other'))
+        self.assertFalse(os.path.exists(os.path.join(album_dir, '.meta')))
+
+        # other has no .meta file. Reverse directory order would put the
+        # Stella TIFF first; alphabetical order puts DSC00101.JPG first.
+        other = [pic.getFileName() for pic in self._album('other').getPics()]
+        self.assertEqual(other, [
+            'DSC00101.JPG',
+            'Stella, on back - Q.A.C. Speech Day - June 14, 1975 L. to R. Two male teachers, Mrs. Elhhetih, Mrs. Lacey, Mde De Nehludoff, Y.T., Mrs. Bisade, Mrs. Abdullehi - principal - and Mrs. Abbe Kyari - wife of the then Governor of Keduna State.tif',
+            'ice_is_food.psd',
+        ])
+
+    def test_meta_line_without_equals_does_not_set_order(self):
+        source = os.path.abspath(os.path.join(
+            os.pardir, 'test_album', 'girls', '3168492054_f3e460f2a5_z_d.jpg'
+        ))
+        album_dir = tempfile.mkdtemp(
+            prefix='pix2_meta_order_',
+            dir=os.path.abspath(os.path.join(os.pardir, 'test_album')),
+        )
+        try:
+            for name in ('aaa.jpg', 'mmm.jpg', 'zzz.jpg'):
+                shutil.copyfile(source, os.path.join(album_dir, name))
+            # mmm.jpg is listed first, but the line has no '='. It should be
+            # ignored for ordering and sorted with the other unlisted picture.
+            # A later full-list sort would put mmm.jpg between aaa.jpg and zzz.jpg.
+            with open(os.path.join(album_dir, '.meta'), 'w', encoding='utf-8') as meta:
+                meta.write('mmm.jpg\n')
+                meta.write('aaa.jpg =\n')
+                meta.write('zzz.jpg =\n')
+
+            from Album import Album
+            import wsgiref.simple_server
+            handler = wsgiref.simple_server.ServerHandler(
+                sys.stdin, sys.stdout, sys.stderr, os.environ
+            )
+            names = [pic.getFileName() for pic in Album(album_dir, handler.start_response).getPics()]
+            self.assertEqual(names, ['aaa.jpg', 'zzz.jpg', 'mmm.jpg'])
+        finally:
+            import Setup
+            cache_dir = os.path.join(Setup.pathToPicCache, os.path.basename(album_dir))
+            shutil.rmtree(album_dir)
+            shutil.rmtree(cache_dir, ignore_errors=True)
 
 
 if __name__ == '__main__':
