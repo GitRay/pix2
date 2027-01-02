@@ -91,11 +91,8 @@ class Album:
       with metaFile:
         displayPics = []
         for metaLine in metaFile:
-          if not '=' in metaLine:
-          #if string.find(metaLine, '=') != -1:
-            #splitMetaLine = string.split(metaLine, '=')
+          if '=' in metaLine:
             splitMetaLine = metaLine.split('=')
-            #currMetaImage = string.strip(splitMetaLine[0])
             currMetaImage = splitMetaLine[0].strip()
             for currPic in copyOfPics:
               if (currMetaImage == currPic.getFileName()):
