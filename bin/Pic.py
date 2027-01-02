@@ -409,7 +409,7 @@ class Pic:
 
     #fileName = pathAndName[nameBegin + 1:]
 
-    try:
+    with metaFile:
       for metaLine in metaFile:
         if meta_separator in metaLine:
         #if string.find(metaLine, meta_separator) != -1:
@@ -421,8 +421,6 @@ class Pic:
             return splitMetaLine[1].strip()
             #return string.strip(splitMetaLine[1])
       return ''
-    finally:
-      metaFile.close()
 
   def resizeCalcs(self, max_width, max_height, orig_width, orig_height):
      # Calculate the dimensions.

@@ -154,10 +154,10 @@ class Presenter:
   def formatMeta(self, album):
     try:
       metaFileName = '%s%s%s.meta' % (Setup.albumLoc, album.getLinkPathRaw(), os.sep)
-      metaFile = open(metaFileName, encoding='utf-8')
+      with open(metaFileName, encoding='utf-8'):
+        pass
     except:
       return ''
-    metaFile.close()
     return '<a target="_new" href="%s%s%s.meta">m</a> %s ' % (Setup.albumLoc, album.getLinkPath(), os.sep, Setup.seperator) 
 
 

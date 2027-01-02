@@ -80,7 +80,6 @@ class Album:
 
   def getPics(self):
     process_meta = True
-    metaFile = None
     try:
       metaFile = open('%s%s.meta' % (self.albumDir, os.sep), encoding='utf-8')
     except IOError:
@@ -88,8 +87,8 @@ class Album:
 
     displayPics = []
     copyOfPics = self.pics[:]
-    try:
-      if process_meta:
+    if process_meta:
+      with metaFile:
         displayPics = []
         for metaLine in metaFile:
           if not '=' in metaLine:
@@ -102,9 +101,6 @@ class Album:
               if (currMetaImage == currPic.getFileName()):
                 displayPics.append(currPic)
                 copyOfPics.remove( currPic)
-    finally:
-      if metaFile is not None:
-        metaFile.close()
 
     # we got the ordered ones, now get the rest
     displayPics.extend(copyOfPics)
@@ -162,7 +158,7 @@ class Album:
 
     description = [] 
     startReading = 0
-    try:
+    with metaFile:
       for metaLine in metaFile:
         #if string.find(metaLine, '<album description>') == 0:
         if metaLine.find('<album description>') == 0:
@@ -173,7 +169,5 @@ class Album:
 
         if startReading:
           description.append(metaLine)
-    finally:
-      metaFile.close()
     #return string.join(description[1:])
     return ''.join(description[1:])
