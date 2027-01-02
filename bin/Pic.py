@@ -14,27 +14,100 @@ if (Setup.USE_PIL):
     Setup.USE_PIL = False
 
 
-def guess_image_type(pic_path):
-  # Replacement for the removed imghdr module. Return values match the names
-  # previously produced by imghdr.what() for formats pix2 already supports.
-  try:
-    with open(pic_path, 'rb') as image_file:
-      header = image_file.read(32)
-  except OSError:
+# image_formats stores filename extensions. Pillow and ImageMagick report
+# format names, and a few of those names differ from the usual extensions.
+_FORMAT_EXTENSION_ALIASES = {
+  'JPEG': ('JPG', 'JPEG', 'JPE', 'JFIF'),
+  'JPG': ('JPG', 'JPEG', 'JPE', 'JFIF'),
+  'TIFF': ('TIF', 'TIFF'),
+  'TIF': ('TIF', 'TIFF'),
+  'PICT': ('PICT', 'PCT'),
+  'PCT': ('PICT', 'PCT'),
+}
+
+
+def _names_for_format(image_format):
+  fmt = image_format.upper()
+  names = set(_FORMAT_EXTENSION_ALIASES.get(fmt, (fmt,)))
+  names.add(fmt)
+  if Setup.USE_PIL and hasattr(Image, 'registered_extensions'):
+    Image.init()
+    for extension, registered_format in Image.registered_extensions().items():
+      if registered_format.upper() == fmt:
+        names.add(extension.upper().lstrip('.'))
+  return names
+
+
+def _allowed_name_for_format(image_format):
+  # Return the image_formats entry that accepts this detected format, or None.
+  if not image_format:
     return None
-  if header.startswith(b'\xff\xd8\xff'):
-    return 'jpeg'
-  if header.startswith(b'\x89PNG\r\n\x1a\n'):
-    return 'png'
-  if header.startswith(b'GIF87a') or header.startswith(b'GIF89a'):
-    return 'gif'
-  if header.startswith(b'II*\x00') or header.startswith(b'MM\x00*'):
-    return 'tiff'
-  if header.startswith(b'BM'):
-    return 'bmp'
-  if header.startswith(b'8BPS'):
-    return 'psd'
-  return None
+  names = _names_for_format(image_format)
+  matches = []
+  for allowed in Setup.image_formats:
+    if allowed.upper() in names:
+      matches.append(allowed.upper())
+  if not matches:
+    return None
+  # Later code sends PSD files to ImageMagick, so keep that name when it matches.
+  if 'PSD' in matches:
+    return 'PSD'
+  return matches[0]
+
+
+def _identify_format_with_pil(pic_path):
+  # Image.open() reads the header only. Pixel data stays unloaded, so a large
+  # non-image file is rejected without decoding it.
+  if not Setup.USE_PIL:
+    return None
+  image_file = None
+  image = None
+  old_stderr = sys.stderr
+  try:
+    image_file = open(pic_path, 'rb')
+    with open(os.devnull, 'w') as devnull:
+      sys.stderr = devnull
+      try:
+        image = Image.open(image_file)
+        return image.format
+      finally:
+        sys.stderr = old_stderr
+  except Exception:
+    return None
+  finally:
+    if image is not None:
+      image.close()
+    if image_file is not None:
+      image_file.close()
+
+
+def _identify_format_with_im(pic_path):
+  # -ping reads metadata only. [0] keeps ImageMagick on the first frame if the
+  # file turns out to be a video, instead of unpacking the whole sequence.
+  identify_path = getattr(Setup, 'pathToIdentify', '')
+  if not identify_path or not os.path.isfile(identify_path):
+    return None
+  try:
+    with open(os.devnull, 'w') as dev_null:
+      text = subprocess.check_output(
+        [identify_path, '-ping', '-format', '%m', pic_path + '[0]'],
+        stderr=dev_null,
+      )
+  except (subprocess.CalledProcessError, OSError):
+    return None
+  image_format = text.decode().strip()
+  if image_format == '':
+    return None
+  return image_format.split()[0]
+
+
+def identify_image_format(pic_path):
+  # Used only for files with no extension. Prefer Pillow, and ask ImageMagick
+  # only when Pillow cannot recognize the file.
+  image_format = _identify_format_with_pil(pic_path)
+  if image_format:
+    return image_format
+  return _identify_format_with_im(pic_path)
 
 
 def _resample_filter():
@@ -273,8 +346,11 @@ class Pic:
       # file has no extension - see if we can still figure it out
       # Needed to do this because many of my old pictures came from Mac, which
       # formerly did not make much use of extensions.
-      this_type = guess_image_type(self.picPath)
-      if not this_type is None:
+      this_type = identify_image_format(self.picPath)
+      allowed_name = _allowed_name_for_format(this_type)
+      if allowed_name is not None:
+        tail = allowed_name
+      elif this_type:
         tail = this_type.upper()
       print('Missing extension, guess: {} in {}'.format(tail, self.picPath), file=sys.stderr)
     if not tail in Setup.image_formats:

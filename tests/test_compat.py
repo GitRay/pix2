@@ -51,14 +51,33 @@ class TestCompatMethods(unittest.TestCase):
         self.assertEqual(app._getArg(form, 'album'), 'boys')
         self.assertEqual(app._getArg(form, 'pic'), '1370366193_1ace76e049_b_d.jpg')
 
-    def test_extensionless_jpeg_is_detected(self):
-        from Pic import Pic, guess_image_type
+    def _pic_for_path(self, pic_path):
+        from Pic import Pic
         import wsgiref.simple_server
+
+        this_handler = wsgiref.simple_server.ServerHandler(
+            sys.stdin, sys.stdout, sys.stderr, os.environ
+        )
+        return Pic(this_handler.start_response, pic_path)
+
+    def _remove_pic_files(self, pic_path, pickle_path):
+        from Pic import Pic
+
+        if pickle_path and os.path.isfile(pickle_path):
+            os.remove(pickle_path)
+        if pic_path and os.path.isfile(pic_path):
+            cache_guess = Pic.getPicklePath(pic_path)
+            if os.path.isfile(cache_guess):
+                os.remove(cache_guess)
+            os.remove(pic_path)
+
+    def test_extensionless_jpeg_is_detected(self):
+        from Pic import Pic, identify_image_format
 
         source = os.path.abspath(os.path.join(
             os.pardir, 'test_album', 'girls', 'IMG_20130512_103812.jpg'
         ))
-        self.assertEqual(guess_image_type(source), 'jpeg')
+        self.assertEqual(identify_image_format(source), 'JPEG')
 
         album_dir = os.path.abspath(os.path.join(os.pardir, 'test_album', 'other'))
         handle, temp_path = tempfile.mkstemp(prefix='pix2_noext_', dir=album_dir)
@@ -66,18 +85,75 @@ class TestCompatMethods(unittest.TestCase):
         pickle_path = None
         try:
             shutil.copyfile(source, temp_path)
-            self.assertEqual(guess_image_type(temp_path), 'jpeg')
-            this_handler = wsgiref.simple_server.ServerHandler(
-                sys.stdin, sys.stdout, sys.stderr, os.environ
-            )
-            this_Pic = Pic(this_handler.start_response, temp_path)
+            self.assertEqual(identify_image_format(temp_path), 'JPEG')
+            this_Pic = self._pic_for_path(temp_path)
             self.assertTrue(this_Pic.isPic)
             pickle_path = Pic.getPicklePath(temp_path)
         finally:
-            if os.path.isfile(temp_path):
-                os.remove(temp_path)
-            if pickle_path and os.path.isfile(pickle_path):
-                os.remove(pickle_path)
+            self._remove_pic_files(temp_path, pickle_path)
+
+    def test_extensionless_jpeg_matches_jpg_in_image_formats(self):
+        from Pic import Pic
+        import Setup
+
+        source = os.path.abspath(os.path.join(
+            os.pardir, 'test_album', 'girls', 'IMG_20130512_103812.jpg'
+        ))
+        album_dir = os.path.abspath(os.path.join(os.pardir, 'test_album', 'other'))
+        handle, temp_path = tempfile.mkstemp(prefix='pix2_noext_', dir=album_dir)
+        os.close(handle)
+        pickle_path = None
+        original_formats = Setup.image_formats
+        try:
+            shutil.copyfile(source, temp_path)
+            Setup.image_formats = ['JPG']
+            this_Pic = self._pic_for_path(temp_path)
+            self.assertTrue(this_Pic.isPic)
+            pickle_path = Pic.getPicklePath(temp_path)
+        finally:
+            Setup.image_formats = original_formats
+            self._remove_pic_files(temp_path, pickle_path)
+
+    def test_extensionless_format_follows_image_formats(self):
+        from Pic import Pic, identify_image_format
+        from PIL import Image
+        import Setup
+
+        album_dir = os.path.abspath(os.path.join(os.pardir, 'test_album', 'other'))
+        handle, temp_path = tempfile.mkstemp(prefix='pix2_webp_', dir=album_dir)
+        os.close(handle)
+        pickle_path = None
+        original_formats = Setup.image_formats
+        try:
+            Image.new('RGB', (8, 8), (20, 40, 60)).save(temp_path, 'WEBP')
+            self.assertEqual(identify_image_format(temp_path), 'WEBP')
+            rejected = self._pic_for_path(temp_path)
+            self.assertFalse(rejected.isPic)
+
+            Setup.image_formats = list(original_formats) + ['WEBP']
+            accepted = self._pic_for_path(temp_path)
+            self.assertTrue(accepted.isPic)
+            pickle_path = Pic.getPicklePath(temp_path)
+        finally:
+            Setup.image_formats = original_formats
+            self._remove_pic_files(temp_path, pickle_path)
+
+    def test_named_movie_is_not_treated_as_picture(self):
+        album_dir = os.path.abspath(os.path.join(os.pardir, 'test_album', 'other'))
+        movie_path = os.path.join(album_dir, 'pix2_named_movie.mp4')
+        bare_path = os.path.join(album_dir, 'pix2_bare_movie')
+        try:
+            # A movie header is enough. Identification must not need the payload.
+            header = b'\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2'
+            with open(movie_path, 'wb') as movie_file:
+                movie_file.write(header)
+            with open(bare_path, 'wb') as movie_file:
+                movie_file.write(header)
+            self.assertFalse(self._pic_for_path(movie_path).isPic)
+            self.assertFalse(self._pic_for_path(bare_path).isPic)
+        finally:
+            self._remove_pic_files(movie_path, None)
+            self._remove_pic_files(bare_path, None)
 
     def _assert_thumbnail_has_contrast(self, pic_path):
         from Pic import Pic
