@@ -6,6 +6,11 @@ from Album import Album
 import Setup
 
 class Application():
+    # Gallery requests only carry a few short names. These limits keep a
+    # crafted query or POST body from being read without bound.
+    MAX_FORM_BYTES = 64 * 1024
+    MAX_FORM_FIELDS = 32
+
     # This is the class that is called by the wsgi server. Optionally it can be
     # called by a cgi script instead to simplify deployment.
     def __init__(self):
@@ -31,7 +36,10 @@ class Application():
 #            if 'css' in str(environ[x]):
 #                print('{}: {}'.format(x,environ[x]))
         try:
-            iForm = self._parseForm(environ)
+            try:
+                iForm = self._parseForm(environ)
+            except ValueError:
+                return self._textResponse(start_response, '400 BAD REQUEST', b'Bad Request')
             
             album       = self._getArg(iForm, 'album')
             pic         = self._getArg(iForm, 'pic')
@@ -41,6 +49,9 @@ class Application():
             
             pict_creator = self._getArg(iForm, 'pict_creator')
             download = self._getArg(iForm, 'download')
+            album_dir = self._albumDirectory(album)
+            if album_dir is None or (pic != '' and self._albumFile(album, pic) is None):
+                return self._textResponse(start_response, '404 NOT FOUND', b'Not Found')
             # assume that the application is invoked with either a blank path "/"
             # or something that starts with "index." (html, cgi, etc...)
             if not environ['PATH_INFO'][:7] == '/index.' and not environ['PATH_INFO'] == '/':
@@ -77,20 +88,23 @@ class Application():
             if pict_creator != '':
                 # make a picture
                 pict_path = self._getArg(iForm, 'pict_path')
-                pic_obj = Pic(start_response, os.path.join(Setup.albumLoc, pict_path))
+                picture_path = self._albumRelativeFile(pict_path)
+                if picture_path is None:
+                    return self._textResponse(start_response, '404 NOT FOUND', b'Not Found')
+                pic_obj = Pic(start_response, picture_path)
                 return pic_obj.spitOutResizedImage(pict_creator)
             elif download == 'jpeg':
                 # download the picture, converted to jpeg if necessary
                 pict_path = self._getArg(iForm, 'pict_path')
-                pic_obj = Pic(start_response,os.path.join(Setup.albumLoc, pict_path))
+                picture_path = self._albumRelativeFile(pict_path)
+                if picture_path is None:
+                    return self._textResponse(start_response, '404 NOT FOUND', b'Not Found')
+                pic_obj = Pic(start_response, picture_path)
                 return pic_obj.downloadImage(download)
             elif random_pic != '':
                 # send a single randomized photo
                 # Using a recursion limit of 10 just for safety. Increase if necessary.
-                if album == '':
-                    currDir = Setup.albumLoc
-                else:
-                    currDir = os.path.join(Setup.albumLoc,album)
+                currDir = album_dir
                 album_obj = Album(currDir,start_response,recurse=10)
                 # each album is recursively filled, and each contains pictures
                 def get_albums(album):
@@ -140,21 +154,33 @@ class Application():
         # cgi.FieldStorage used to do this, but the cgi module is deprecated
         # in Python 3.11+ and was removed in Python 3.13.
         parsed = {}
-        query_string = environ.get('QUERY_STRING', '')
+        query_string = environ.get('QUERY_STRING') or ''
+        if len(query_string) > self.MAX_FORM_BYTES:
+            raise ValueError('query string is too large')
         if query_string:
-            parsed.update(parse_qs(query_string, keep_blank_values=True))
+            parsed.update(parse_qs(
+                query_string,
+                keep_blank_values=True,
+                max_num_fields=self.MAX_FORM_FIELDS,
+            ))
 
         if environ.get('REQUEST_METHOD', 'GET').upper() == 'POST':
             try:
                 content_length = int(environ.get('CONTENT_LENGTH') or 0)
             except (TypeError, ValueError):
-                content_length = 0
+                raise ValueError('invalid content length')
+            if content_length < 0 or content_length > self.MAX_FORM_BYTES:
+                raise ValueError('POST body is too large')
             body = environ['wsgi.input'].read(content_length) if content_length > 0 else b''
             if isinstance(body, bytes):
                 body = body.decode('utf-8', 'replace')
             content_type = environ.get('CONTENT_TYPE', '')
             if body and ('application/x-www-form-urlencoded' in content_type or content_type == ''):
-                parsed.update(parse_qs(body, keep_blank_values=True))
+                parsed.update(parse_qs(
+                    body,
+                    keep_blank_values=True,
+                    max_num_fields=self.MAX_FORM_FIELDS,
+                ))
 
         form = {}
         for key, values in parsed.items():
@@ -164,6 +190,47 @@ class Application():
     def _getArg(self, aForm, aKey):
         # parse_qs already decoded the value, so do not unquote again.
         return aForm.get(aKey, '')
+
+    def _textResponse(self, start_response, status, body):
+        start_response(status, [('Content-Type', 'text/plain')])
+        return [body]
+
+    def _insideAlbum(self, candidate):
+        album_root = os.path.realpath(Setup.albumLoc)
+        resolved = os.path.realpath(candidate)
+        try:
+            return os.path.commonpath([album_root, resolved]) == album_root
+        except ValueError:
+            # Windows raises ValueError when the paths are on different drives.
+            return False
+
+    def _albumDirectory(self, album):
+        if album == '':
+            candidate = Setup.albumLoc
+        elif os.path.isabs(album):
+            return None
+        else:
+            candidate = os.path.join(Setup.albumLoc, album)
+        if self._insideAlbum(candidate):
+            return candidate
+        return None
+
+    def _albumFile(self, album, pic):
+        album_dir = self._albumDirectory(album)
+        if album_dir is None or pic == '' or os.path.isabs(pic):
+            return None
+        candidate = os.path.join(album_dir, pic)
+        if self._insideAlbum(candidate):
+            return candidate
+        return None
+
+    def _albumRelativeFile(self, pict_path):
+        if pict_path == '' or os.path.isabs(pict_path):
+            return None
+        candidate = os.path.join(Setup.albumLoc, pict_path)
+        if self._insideAlbum(candidate):
+            return candidate
+        return None
     
     # setup known mimetypes for serving static files
     if not mimetypes.inited:

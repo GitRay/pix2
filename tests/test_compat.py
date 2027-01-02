@@ -51,6 +51,101 @@ class TestCompatMethods(unittest.TestCase):
         self.assertEqual(app._getArg(form, 'album'), 'boys')
         self.assertEqual(app._getArg(form, 'pic'), '1370366193_1ace76e049_b_d.jpg')
 
+    def _wsgi_request(self, query, method='GET', body=b'', content_type=''):
+        from Application import Application
+        app = Application()
+        captured = {}
+
+        def start_response(status, headers):
+            captured['status'] = status
+
+        environ = {
+            'PATH_INFO': '/',
+            'QUERY_STRING': query,
+            'REQUEST_METHOD': method,
+            'CONTENT_LENGTH': str(len(body)),
+            'CONTENT_TYPE': content_type,
+            'wsgi.input': BytesIO(body),
+        }
+        result = app(environ, start_response)
+        try:
+            data = b''.join(result)
+        finally:
+            close = getattr(result, 'close', None)
+            if close is not None:
+                close()
+        return captured.get('status', ''), data
+
+    def test_normal_album_and_picture_requests_still_work(self):
+        status, data = self._wsgi_request('album=girls')
+        self.assertTrue(status.startswith('200'))
+        self.assertIn(b'girls', data)
+
+        status, data = self._wsgi_request(
+            'album=girls/Girl+Subalbum+With+Space+In+Name'
+        )
+        self.assertTrue(status.startswith('200'))
+
+        status, data = self._wsgi_request(
+            'album=girls&pic=IMG_20130512_103812.jpg'
+        )
+        self.assertTrue(status.startswith('200'))
+
+        status, data = self._wsgi_request(
+            'pict_creator=thumb&pict_path=girls/IMG_20130512_103812.jpg'
+        )
+        self.assertTrue(status.startswith('200'))
+        self.assertIn(b'JFIF', data)
+
+    def test_oversized_post_is_rejected_without_reading_body(self):
+        from Application import Application
+        app = Application()
+        body = BytesIO(b'album=girls&' + b'x' * (Application.MAX_FORM_BYTES + 10))
+        environ = {
+            'QUERY_STRING': '',
+            'REQUEST_METHOD': 'POST',
+            'CONTENT_LENGTH': str(Application.MAX_FORM_BYTES + 20),
+            'CONTENT_TYPE': 'application/x-www-form-urlencoded',
+            'wsgi.input': body,
+        }
+        with self.assertRaises(ValueError):
+            app._parseForm(environ)
+        self.assertEqual(body.tell(), 0)
+
+        status, data = self._wsgi_request(
+            '',
+            method='POST',
+            body=b'album=girls&' + b'x' * Application.MAX_FORM_BYTES,
+            content_type='application/x-www-form-urlencoded',
+        )
+        self.assertTrue(status.startswith('400'))
+        self.assertEqual(data, b'Bad Request')
+
+    def test_too_many_form_fields_are_rejected(self):
+        from Application import Application
+        fields = '&'.join('f{}=1'.format(index) for index in range(Application.MAX_FORM_FIELDS + 1))
+        with self.assertRaises(ValueError):
+            Application()._parseForm({
+                'QUERY_STRING': fields,
+                'REQUEST_METHOD': 'GET',
+                'wsgi.input': BytesIO(b''),
+            })
+        status, data = self._wsgi_request(fields)
+        self.assertTrue(status.startswith('400'))
+        self.assertEqual(data, b'Bad Request')
+
+    def test_paths_outside_the_album_are_rejected(self):
+        for query in (
+            'album=../bin',
+            'album=girls&pic=../../bin/Setup.py',
+            'pict_creator=thumb&pict_path=../bin/Setup.py',
+            'download=jpeg&pict_path=/etc/passwd',
+            'random=1&album=../',
+        ):
+            status, data = self._wsgi_request(query)
+            self.assertTrue(status.startswith('404'), query)
+            self.assertEqual(data, b'Not Found')
+
     def _pic_for_path(self, pic_path):
         from Pic import Pic
         import wsgiref.simple_server
