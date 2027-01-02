@@ -52,9 +52,9 @@ class TestExifOrientation(unittest.TestCase):
         Pic = self._pic_module().Pic
         if thumb_path and os.path.isfile(thumb_path):
             os.remove(thumb_path)
-        pickle_path = Pic.getPicklePath(pic_path)
-        if os.path.isfile(pickle_path):
-            os.remove(pickle_path)
+        cache_path = Pic.getInfoCachePath(pic_path)
+        if os.path.isfile(cache_path):
+            os.remove(cache_path)
         cache_dir = os.path.dirname(thumb_path) if thumb_path else ''
         if cache_dir and os.path.isdir(cache_dir) and not os.listdir(cache_dir):
             os.rmdir(cache_dir)

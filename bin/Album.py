@@ -26,13 +26,13 @@ class Album:
       if os.path.isdir(pathAndEntry):
         self.albums.append(Album(pathAndEntry, start_response, recurse=recurse))
       elif os.path.isfile(pathAndEntry):
-        # for performance, try to load pickled version
+        # for performance, try to load the saved image metadata
         try:
-          self.pics.append(Pic.loadPickledVersion(start_response,pathAndEntry))
-        except (IOError, EOFError, FileNotFoundError, ValueError):
+          self.pics.append(Pic.loadInfoCache(start_response,pathAndEntry))
+        except (IOError, EOFError, FileNotFoundError, ValueError, KeyError, TypeError):
           # load from scratch
           try:
-            #remove faulty pickled version
+            # a missing or invalid cache file is replaced by reading the picture
             self.pics.append(Pic(start_response,pathAndEntry))
           except: 
             print('file in picture folder is not a picture: %s\n  reason: %s' % (pathAndEntry,sys.exc_info()[0]), file=sys.stderr)

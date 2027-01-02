@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-import sys, os, string, subprocess, shutil, posixpath, errno, copy, wsgiref.util, posixpath, warnings, hashlib, pickle
+import sys, os, string, subprocess, shutil, posixpath, errno, copy, wsgiref.util, posixpath, warnings, hashlib, json
 from urllib.parse import quote_plus, quote, urlencode
 from html import escape
 
@@ -196,29 +196,29 @@ class Pic:
       if self.isPic:
         # update the thumbnail paths
         self.updateResizedImages()
-        # save the pickled version to disk so we don't have to open the file again
-        self.savePickledVersion()
+        # save the image metadata so we don't have to open the file again
+        self.saveInfoCache()
     else:
       self.isPic = False
   
   @staticmethod
-  def getPicklePath(pic_path):
+  def getInfoCachePath(pic_path):
     pic_relpic = os.path.relpath(pic_path, Setup.albumLoc)
     pic_cache = os.path.join(Setup.pathToPicCache, pic_relpic)
     [head, tail] = os.path.split(pic_cache)
-    pickle_suffix = '_' + str(os.path.getmtime(pic_path)) + "_" + str(os.path.getsize(pic_path))
-    pickle_path = os.path.join( \
+    cache_suffix = '_' + str(os.path.getmtime(pic_path)) + "_" + str(os.path.getsize(pic_path))
+    cache_path = os.path.join( \
       head, \
-      '.pickle_' + tail + pickle_suffix \
+      '.json_' + tail + cache_suffix \
     )
-    if len(pickle_path) > Setup.f_namemax:
-      pickle_path = os.path.join( head, '.pickle_{}_{}'.format(Pic.getShortenedName(tail),pickle_suffix))
-    return os.path.normpath(pickle_path)
+    if len(cache_path) > Setup.f_namemax:
+      cache_path = os.path.join( head, '.json_{}_{}'.format(Pic.getShortenedName(tail),cache_suffix))
+    return os.path.normpath(cache_path)
 
   
   @staticmethod
   def getShortenedName(orig_name):
-    # sometimes the pickled or resized names are too big for the filesystem
+    # sometimes the cached or resized names are too big for the filesystem
     # We'll try to make a unique name by using two different hashes tacked together
     # Stitch together SHA1 and MD5, since those are short-ish hashes gauranteed
     # to be available in hashlib
@@ -228,31 +228,57 @@ class Pic:
     return sha_text + '_' + md5_text
     
     
-  def savePickledVersion(self):
-    pickle_path = self.getPicklePath(self.picPath)
-    [head, tail] = os.path.split(pickle_path)
+  def saveInfoCache(self):
+    # Thumbnail existence is left out on purpose. The cache file can appear,
+    # disappear, or be left empty after this record is written.
+    cache_path = self.getInfoCachePath(self.picPath)
+    [head, tail] = os.path.split(cache_path)
     try:
       os.makedirs(head)
     except OSError as exception:
       if exception.errno != errno.EEXIST:
         raise
-    with open(pickle_path, 'wb') as f:
-      # cannot pickle the start_response object, temporarily delete it
-      start_response = self.start_response
-      del(self.start_response)
-      pickle.dump( self, f )
-      # restore start_response object
-      self.start_response = start_response
+    record = {
+      'picDim': [int(self.picDim[0]), int(self.picDim[1])],
+      'picFormat': self.picFormat,
+      'picOrientation': int(self.picOrientation),
+    }
+    with open(cache_path, 'w', encoding='utf-8') as cache_file:
+      json.dump(record, cache_file)
 
 
   @staticmethod
-  def loadPickledVersion(start_response, pic_path):
-    pickle_path = Pic.getPicklePath(pic_path)
-    with open(pickle_path,"rb") as f:
-      new_obj = pickle.load( f )
-    # restore start_response (needed to delete to pickle)
-    new_obj.start_response = start_response
-    return new_obj
+  def loadInfoCache(start_response, pic_path):
+    cache_path = Pic.getInfoCachePath(pic_path)
+    with open(cache_path, encoding='utf-8') as cache_file:
+      record = json.load(cache_file)
+    pic_dim = record['picDim']
+    pic_format = record['picFormat']
+    pic_orientation = record['picOrientation']
+    if (
+      not isinstance(pic_dim, list)
+      or len(pic_dim) != 2
+      or isinstance(pic_dim[0], bool)
+      or isinstance(pic_dim[1], bool)
+      or not isinstance(pic_dim[0], int)
+      or not isinstance(pic_dim[1], int)
+      or pic_dim[0] <= 0
+      or pic_dim[1] <= 0
+      or not isinstance(pic_format, str)
+      or pic_format == ''
+      or isinstance(pic_orientation, bool)
+      or not isinstance(pic_orientation, int)
+    ):
+      raise ValueError('invalid picture cache')
+    loaded = Pic(start_response, '')
+    loaded.picPath = os.path.normpath(os.path.abspath(pic_path))
+    loaded.picDim = [pic_dim[0], pic_dim[1]]
+    loaded.picFormat = pic_format
+    loaded.picOrientation = pic_orientation
+    loaded.isPic = True
+    # Recompute thumbnail paths and whether each cache file is present.
+    loaded.updateResizedImages()
+    return loaded
 
 
   def getResizedLink(self,this_name):

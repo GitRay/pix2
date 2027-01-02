@@ -4,12 +4,12 @@ import sys, os
 sys.path.append(os.path.join(os.pardir,'bin'))
 
 class TestPicMethods(unittest.TestCase):
-    def test_pickle_path(self):
-        # some pickle paths were too long for the filesystem
+    def test_info_cache_path(self):
+        # some cache paths were too long for the filesystem
         from Pic import Pic
         import Setup
         long_file_name = os.path.abspath(os.path.join(os.pardir,'test_album','other','Stella, on back - Q.A.C. Speech Day - June 14, 1975 L. to R. Two male teachers, Mrs. Elhhetih, Mrs. Lacey, Mde De Nehludoff, Y.T., Mrs. Bisade, Mrs. Abdullehi - principal - and Mrs. Abbe Kyari - wife of the then Governor of Keduna State.tif'))
-        short_file_name = Pic.getPicklePath(long_file_name)
+        short_file_name = Pic.getInfoCachePath(long_file_name)
         self.assertTrue(len(short_file_name) < Setup.f_namemax)
 
     def test_Pic_object_info(self):
