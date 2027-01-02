@@ -456,8 +456,9 @@ class Pic:
           '{}.{}.jpg'.format(path_pre,self.getShortenedName(head)) \
         ))
 
-      # We have the filename, now update the status flag if it exists
-      if os.path.isfile(this_image['path']):
+      # We have the filename, now update the status flag if it exists.
+      # A zero-byte cache file means the earlier write failed, so generate it again.
+      if os.path.isfile(this_image['path']) and os.path.getsize(this_image['path']) > 0:
         this_image['exists'] = True
       else:
         this_image['exists'] = False

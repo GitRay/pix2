@@ -120,6 +120,43 @@ class TestPicMethods(unittest.TestCase):
         #self.assertTrue(b'JFIF' in first_part_of_file)
     
 
+    def test_empty_cache_file_is_not_reused(self):
+        # A failed thumbnail write can leave a zero-byte cache file.
+        # pix2 should generate that thumbnail again instead of linking to it.
+        from Pic import Pic
+        import wsgiref.simple_server
+        this_handler = wsgiref.simple_server.ServerHandler(sys.stdin,sys.stdout,sys.stderr, os.environ)
+        pic_path = os.path.abspath(os.path.join(os.pardir,'test_album','girls','IMG_20130512_103812.jpg'))
+        this_Pic = Pic(this_handler.start_response, pic_path)
+        thumb_path = this_Pic.resizedDict['thumb']['path']
+        cache_dir = os.path.dirname(thumb_path)
+        if not os.path.isdir(cache_dir):
+            os.makedirs(cache_dir)
+        if os.path.isfile(thumb_path):
+            os.remove(thumb_path)
+        with open(thumb_path, 'wb'):
+            pass
+        try:
+            this_Pic.updateResizedImages()
+            self.assertEqual(os.path.getsize(thumb_path), 0)
+            self.assertFalse(this_Pic.resizedDict['thumb']['exists'])
+            thumb_link = this_Pic.getResizedLink('thumb')[3]
+            self.assertTrue('pict_creator=thumb' in thumb_link)
+
+            regen_handler = wsgiref.simple_server.ServerHandler(sys.stdin,sys.stdout,sys.stderr, os.environ)
+            this_Pic.start_response = regen_handler.start_response
+            pic_iterator = this_Pic.spitOutResizedImage('thumb')
+            # FileWrapper yields 128 KiB blocks. JFIF is in the header, so the first block is more than enough.
+            first_part_of_file = next(pic_iterator)
+            pic_iterator.close()
+            self.assertTrue(b'JFIF' in first_part_of_file)
+            self.assertTrue(os.path.getsize(thumb_path) > 0)
+            this_Pic.updateResizedImages()
+            self.assertTrue(this_Pic.resizedDict['thumb']['exists'])
+        finally:
+            if os.path.isfile(thumb_path):
+                os.remove(thumb_path)
+
     def test_whole_directory(self):
         # in addition to testing individual troublesome files, go through every file in the album
         import Setup
