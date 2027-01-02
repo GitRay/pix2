@@ -501,20 +501,29 @@ class Pic:
     # add "[0]" to picture path so that imagemagick only looks at the first frame of the file,
     # just in case it is a big video
     this_path = self.picPath + '[0]'
-    arguments = ['-resize','%sx%s' \
-      % (this_image['width'],this_image['height']), this_image['path'] \
-    ]
+    # ImageMagick reads options before the output file, and -rotate turns
+    # clockwise. Pillow's ROTATE_270 and ROTATE_90 turn the other way, so the
+    # ImageMagick angles are the clockwise equivalents of those Pillow turns.
+    arguments = [Setup.pathToConvert, this_path]
     if self.picOrientation == 3:
       # Rotation 180
-      arguments = arguments + ['-rotate','180']
+      arguments.extend(['-rotate', '180'])
     elif self.picOrientation == 6:
-      # Rotation 270
-      arguments = arguments + ['-rotate','270']
+      # Orientation 6 needs a 90 degree clockwise turn.
+      arguments.extend(['-rotate', '90'])
     elif self.picOrientation == 8:
-      # Rotation 90
-      arguments = arguments + ['-rotate','90']
-
-    subprocess.call([Setup.pathToConvert, this_path] + arguments)
+      # Orientation 8 needs a 270 degree clockwise turn.
+      arguments.extend(['-rotate', '270'])
+    if self.picOrientation in (3, 6, 8):
+      # convert copies the source orientation onto the output. Clear it so a
+      # viewer does not rotate the already corrected thumbnail again.
+      arguments.extend(['-orient', 'undefined'])
+    arguments.extend([
+      '-resize',
+      '%sx%s' % (this_image['width'], this_image['height']),
+      this_image['path'],
+    ])
+    subprocess.call(arguments)
 
 
   def spitOutResizedImage(self, resize_type):
