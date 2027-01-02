@@ -56,6 +56,7 @@ dawn_demian_bobbi.jpg =
 
 ## style sheets
 - Some extra style sheets are in pix/extra_styles. You can use these to replace the default style sheets located in the 'static' directory.
+- `layout.css` places albums and thumbnails on the left and the selected picture or album description on the right. On a narrow screen the picture or description comes first, then the albums and thumbnails. Extra style sheets replace `style.css` and leave `layout.css` in place.
 
 ## anatomy of the template file
 The template file is 'pix/bin/template.html' it's just a simple html document, you can pretty much do with it what you want, you place the tokens for the generated elements into your html.
