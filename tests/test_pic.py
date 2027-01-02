@@ -157,6 +157,35 @@ class TestPicMethods(unittest.TestCase):
             if os.path.isfile(thumb_path):
                 os.remove(thumb_path)
 
+    def test_missing_or_directory_cache_path_is_not_reused(self):
+        # A missing cache file, or a directory sitting on that path, should
+        # send the album back to the thumbnail generator.
+        from Pic import Pic
+        import wsgiref.simple_server
+        this_handler = wsgiref.simple_server.ServerHandler(sys.stdin,sys.stdout,sys.stderr, os.environ)
+        pic_path = os.path.abspath(os.path.join(os.pardir,'test_album','girls','IMG_20130512_103812.jpg'))
+        this_Pic = Pic(this_handler.start_response, pic_path)
+        thumb_path = this_Pic.resizedDict['thumb']['path']
+        cache_dir = os.path.dirname(thumb_path)
+        if not os.path.isdir(cache_dir):
+            os.makedirs(cache_dir)
+        if os.path.isfile(thumb_path):
+            os.remove(thumb_path)
+        elif os.path.isdir(thumb_path):
+            os.rmdir(thumb_path)
+        try:
+            this_Pic.updateResizedImages()
+            self.assertFalse(this_Pic.resizedDict['thumb']['exists'])
+            os.mkdir(thumb_path)
+            this_Pic.updateResizedImages()
+            self.assertFalse(this_Pic.resizedDict['thumb']['exists'])
+            self.assertTrue('pict_creator=thumb' in this_Pic.getResizedLink('thumb')[3])
+        finally:
+            if os.path.isdir(thumb_path):
+                os.rmdir(thumb_path)
+            elif os.path.isfile(thumb_path):
+                os.remove(thumb_path)
+
     def test_whole_directory(self):
         # in addition to testing individual troublesome files, go through every file in the album
         import Setup

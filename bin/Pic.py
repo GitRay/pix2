@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-import sys, os, string, subprocess, shutil, posixpath, errno, copy, wsgiref.util, posixpath, warnings, hashlib, json
+import sys, os, string, subprocess, shutil, posixpath, errno, copy, wsgiref.util, posixpath, warnings, hashlib, json, stat
 from urllib.parse import quote_plus, quote, urlencode
 from html import escape
 
@@ -482,11 +482,12 @@ class Pic:
           '{}.{}.jpg'.format(path_pre,self.getShortenedName(head)) \
         ))
 
-      # We have the filename, now update the status flag if it exists.
-      # A zero-byte cache file means the earlier write failed, so generate it again.
-      if os.path.isfile(this_image['path']) and os.path.getsize(this_image['path']) > 0:
-        this_image['exists'] = True
-      else:
+      # One stat checks that the cache path is a non-empty regular file.
+      # A missing file, or a zero-byte file from a failed write, is generated again.
+      try:
+        cache_stat = os.stat(this_image['path'])
+        this_image['exists'] = stat.S_ISREG(cache_stat.st_mode) and cache_stat.st_size > 0
+      except OSError:
         this_image['exists'] = False
         
         
