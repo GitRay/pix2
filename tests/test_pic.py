@@ -157,6 +157,44 @@ class TestPicMethods(unittest.TestCase):
             if os.path.isfile(thumb_path):
                 os.remove(thumb_path)
 
+    def test_failed_imagemagick_resize_discards_partial_file(self):
+        # convert can fail after writing a partial thumbnail. That file must
+        # not be kept, or the next album view will treat it as finished.
+        from Pic import Pic
+        import Setup
+        import stat
+        import tempfile
+        import wsgiref.simple_server
+
+        pic_path = os.path.abspath(os.path.join(os.pardir,'test_album','girls','IMG_20130512_103812.jpg'))
+        this_handler = wsgiref.simple_server.ServerHandler(sys.stdin,sys.stdout,sys.stderr, os.environ)
+        this_Pic = Pic(this_handler.start_response, pic_path)
+        thumb_path = this_Pic.resizedDict['thumb']['path']
+        cache_dir = os.path.dirname(thumb_path)
+        if not os.path.isdir(cache_dir):
+            os.makedirs(cache_dir)
+        if os.path.isfile(thumb_path):
+            os.remove(thumb_path)
+
+        script = tempfile.NamedTemporaryFile('w', prefix='pix2-fail-convert-', delete=False)
+        script.write('#!%s\nimport sys\nopen(sys.argv[-1], "wb").write(b"partial")\nsys.exit(1)\n' % sys.executable)
+        script.close()
+        os.chmod(script.name, os.stat(script.name).st_mode | stat.S_IEXEC)
+        original_convert = Setup.pathToConvert
+        try:
+            Setup.pathToConvert = script.name
+            with self.assertRaises(Exception) as raised:
+                this_Pic.resizeWithIM(this_Pic.resizedDict['thumb'])
+            self.assertEqual(raised.exception.__class__.__name__, 'CalledProcessError')
+            self.assertFalse(os.path.isfile(thumb_path))
+            this_Pic.updateResizedImages()
+            self.assertFalse(this_Pic.resizedDict['thumb']['exists'])
+        finally:
+            Setup.pathToConvert = original_convert
+            os.remove(script.name)
+            if os.path.isfile(thumb_path):
+                os.remove(thumb_path)
+
     def test_missing_or_directory_cache_path_is_not_reused(self):
         # A missing cache file, or a directory sitting on that path, should
         # send the album back to the thumbnail generator.

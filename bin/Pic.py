@@ -551,7 +551,32 @@ class Pic:
       '%sx%s' % (this_image['width'], this_image['height']),
       this_image['path'],
     ])
-    subprocess.call(arguments)
+    try:
+      subprocess.check_call(arguments)
+    except (OSError, subprocess.CalledProcessError):
+      self._discardFailedResize(this_image['path'])
+      raise
+    # A zero exit status is not enough if convert left no usable file.
+    try:
+      cache_stat = os.stat(this_image['path'])
+      wrote_image = stat.S_ISREG(cache_stat.st_mode) and cache_stat.st_size > 0
+    except OSError:
+      wrote_image = False
+    if not wrote_image:
+      self._discardFailedResize(this_image['path'])
+      raise IOError('ImageMagick did not write a thumbnail')
+
+  def _discardFailedResize(self, cache_path):
+    # Remove a partial output so the next request does not treat it as finished.
+    try:
+      cache_stat = os.stat(cache_path)
+    except OSError:
+      return
+    if stat.S_ISREG(cache_stat.st_mode):
+      try:
+        os.remove(cache_path)
+      except OSError:
+        pass
 
 
   def spitOutResizedImage(self, resize_type):
